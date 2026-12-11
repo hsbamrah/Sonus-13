@@ -126,6 +126,7 @@ data class AudioQueueItem(
     val encodedTrackOrder: Int? = null,
     val saveProgressPercent: Int? = null,
     val savedLocation: String? = null,
+    val savedUri: Uri? = null,
     val errorMessage: String? = null
 ) {
     fun needsReencode(currentSettings: EncodingSettings): Boolean {
@@ -273,6 +274,10 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     private fun showBanner(message: String) {
         val id = nextBannerId++
         _uiState.update { it.copy(statusBanner = message, statusBannerId = id) }
+    }
+
+    fun reportError(message: String) {
+        showBanner(message)
     }
 
     fun dismissStatusBanner() {
@@ -590,7 +595,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     coverArtRevision = it.coverArtRevision + 1
                 )
             }
-            showBanner("Updated embedded cover art")
         }
     }
 
@@ -606,7 +610,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateItemTags(id: String, tags: AudioMetadataTags) {
         updateItem(id) { it.copy(metadataTags = tags) }
-        showBanner("Updated metadata tags")
     }
 
     // =========================================================================
@@ -1615,7 +1618,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             )
         }
-        showBanner("Operation cancelled.")
     }
 
     fun convertSingle(id: String) {
@@ -1714,6 +1716,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                 errorMessage = null,
                 saveProgressPercent = null,
                 savedLocation = null,
+                savedUri = null,
                 isExpanded = true
             )
         }
@@ -1796,7 +1799,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val completedEventId = nextCompletedOutputEventId++
             _uiState.update { it.copy(completedOutputEventId = completedEventId) }
-            showBanner("Extracted ${result.outputFilename}")
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -1833,6 +1835,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                 errorMessage = null,
                 saveProgressPercent = null,
                 savedLocation = null,
+                savedUri = null,
                 isExpanded = true
             )
         }
@@ -1923,7 +1926,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val completedEventId = nextCompletedOutputEventId++
             _uiState.update { it.copy(completedOutputEventId = completedEventId) }
-            showBanner("Encoded ${result.outputFilename}")
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -1949,16 +1951,27 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             updateItem(id) { it.copy(saveProgressPercent = 5) }
             try {
-                val path = repository.saveToMusicFolder(output) { pct ->
+                val saved = repository.saveToMusicFolder(output) { pct ->
                     updateItem(id) { it.copy(saveProgressPercent = pct.coerceIn(5, 99)) }
                 }
-                updateItem(id) { it.copy(saveProgressPercent = null, savedLocation = path) }
-                showBanner("Saved to $path")
+                updateItem(id) {
+                    it.copy(
+                        saveProgressPercent = null,
+                        savedLocation = saved.displayPath,
+                        savedUri = saved.uri
+                    )
+                }
             } catch (ex: Exception) {
                 updateItem(id) { it.copy(saveProgressPercent = null) }
                 showBanner("Save failed: ${ex.message ?: "storage error"}")
             }
         }
+    }
+
+    fun openSavedFileIntentFor(id: String): Intent? {
+        val item = _uiState.value.queue.firstOrNull { it.id == id } ?: return null
+        val output = item.output ?: return null
+        return repository.buildOpenSavedFileIntent(item.savedUri, output)
     }
 
     fun shareIntentFor(id: String): Intent? {

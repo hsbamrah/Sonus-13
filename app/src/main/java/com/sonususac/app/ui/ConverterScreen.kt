@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
@@ -269,14 +270,6 @@ fun ConverterScreen(
     LaunchedEffect(uiState.completedOutputEventId) {
         if (uiState.completedOutputEventId > 0L) {
             navigateToTab(SonusNavTab.OUTPUT)
-        }
-    }
-
-    // Auto-dismiss bottom snackbar after 2.2 seconds
-    LaunchedEffect(uiState.statusBannerId, uiState.statusBanner) {
-        if (uiState.statusBanner != null) {
-            delay(2200L)
-            viewModel.dismissStatusBanner()
         }
     }
 
@@ -504,16 +497,68 @@ fun ConverterScreen(
                 },
                 modifier = Modifier.weight(1f)
             ) { innerPadding ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
+                    // Neat inline error card shown only when an error actually occurs (no bottom toast popups)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.statusBanner != null,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(140))
+                    ) {
+                        uiState.statusBanner?.let { errorText ->
+                            Surface(
+                                color = colors.errorContainer,
+                                contentColor = colors.onErrorContainer,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = colors.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = errorText,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = colors.onErrorContainer,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.dismissStatusBanner() },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss error",
+                                            tint = colors.onErrorContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     AnimatedContent(
                         targetState = activeTab,
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
                         label = "tab_content",
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     ) { tab ->
                         when (tab) {
                             SonusNavTab.ENCODE -> EncodeMergedTabContent(
@@ -541,6 +586,16 @@ fun ConverterScreen(
                                 onGoToExtract = { navigateToTab(SonusNavTab.EXTRACT) },
                                 onReencode = { launchReencodeFormatSettings() },
                                 onOpenCompare = { navigateToTab(SonusNavTab.COMPARE) },
+                                onOpenSavedFile = { id ->
+                                    val intent = viewModel.openSavedFileIntentFor(id)
+                                    if (intent != null) {
+                                        try {
+                                            context.startActivity(Intent.createChooser(intent, "Open Saved Audio"))
+                                        } catch (_: Exception) {
+                                            viewModel.reportError("No app found on this device to open this audio file.")
+                                        }
+                                    }
+                                },
                                 onShare = { id ->
                                     viewModel.shareIntentFor(id)?.let { intent ->
                                         context.startActivity(Intent.createChooser(intent, "Share Audio"))
@@ -584,59 +639,6 @@ fun ConverterScreen(
                                 uiState = uiState,
                                 viewModel = viewModel
                             )
-                        }
-                    }
-
-                    // Theme-harmonized Material 3 Expressive bottom snackbar (auto-dismisses in 2.2s)
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.statusBanner != null,
-                        enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { it / 2 },
-                        exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        uiState.statusBanner?.let { toastText ->
-                            Surface(
-                                color = colors.surfaceContainerHigh,
-                                contentColor = colors.onSurface,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)),
-                                tonalElevation = 4.dp,
-                                shadowElevation = 4.dp
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = colors.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = toastText,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.onSurface,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    IconButton(
-                                        onClick = { viewModel.dismissStatusBanner() },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -1527,6 +1529,7 @@ private fun OutputTabContent(
     onGoToExtract: () -> Unit,
     onReencode: () -> Unit,
     onOpenCompare: () -> Unit,
+    onOpenSavedFile: (String) -> Unit,
     onShare: (String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1827,10 +1830,17 @@ private fun OutputTabContent(
                     }
                 }
                 if (savedLoc != null) {
+                    val savedShape = expressiveGroupedCardShape(3, specCardCount)
                     Surface(
-                        shape = expressiveGroupedCardShape(3, specCardCount),
+                        shape = savedShape,
                         color = colors.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(savedShape)
+                            .clickable {
+                                SonusHaptics.tick(view)
+                                onOpenSavedFile(item.id)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -1846,7 +1856,7 @@ private fun OutputTabContent(
                                 modifier = Modifier.size(18.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Saved Location", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Text("Saved Location · Tap to open", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                                 Text(
                                     text = savedLoc,
                                     style = MaterialTheme.typography.bodySmall.copy(
@@ -1858,6 +1868,12 @@ private fun OutputTabContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "Open saved file",
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -2799,7 +2815,66 @@ private fun SettingsTabContent(
             }
         }
 
-        // Changelog
+        // About & Libraries with Release Dates
+        item(key = "settings_about") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(icon = Icons.Rounded.Info, title = "About & Codecs")
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Surface(
+                        shape = expressiveGroupedCardShape(0, libraries.size + 1),
+                        color = colors.primaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Sonus Encoder v1.5",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Offline arm64-v8a audio encoder, lossless extractor, MediaInfo & Atom Inspector",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                    libraries.forEachIndexed { idx, lib ->
+                        Surface(
+                            shape = expressiveGroupedCardShape(idx + 1, libraries.size + 1),
+                            color = colors.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${lib.name} ${lib.version}",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = lib.role,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = lib.releaseDate,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Changelog (last section in Settings)
         item(key = "settings_changelog") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSectionHeader(icon = Icons.Rounded.History, title = "Changelog")
@@ -2855,65 +2930,6 @@ private fun SettingsTabContent(
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // About & Libraries with Release Dates
-        item(key = "settings_about") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSectionHeader(icon = Icons.Rounded.Info, title = "About & Codecs")
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Surface(
-                        shape = expressiveGroupedCardShape(0, libraries.size + 1),
-                        color = colors.primaryContainer.copy(alpha = 0.65f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Sonus Encoder v1.5",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colors.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Offline arm64-v8a audio encoder, lossless extractor, MediaInfo & Atom Inspector",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onPrimaryContainer.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                    libraries.forEachIndexed { idx, lib ->
-                        Surface(
-                            shape = expressiveGroupedCardShape(idx + 1, libraries.size + 1),
-                            color = colors.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${lib.name} ${lib.version}",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.onSurface
-                                    )
-                                    Text(
-                                        text = lib.role,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = lib.releaseDate,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = colors.onSurfaceVariant
-                                )
                             }
                         }
                     }

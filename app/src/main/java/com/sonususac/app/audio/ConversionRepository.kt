@@ -601,10 +601,16 @@ class ConversionRepository(private val context: Context) {
         }
     }
 
+    data class SavedFileResult(
+        val displayPath: String,
+        val uri: Uri?,
+        val mimeType: String
+    )
+
     suspend fun saveToMusicFolder(
         output: ConversionOutput,
         onProgressPercent: (Int) -> Unit = {}
-    ): String = withContext(Dispatchers.IO) {
+    ): SavedFileResult = withContext(Dispatchers.IO) {
         if (!output.outputFile.exists() || output.outputFile.length() == 0L) {
             throw IllegalStateException("Output file is missing or empty.")
         }
@@ -618,7 +624,7 @@ class ConversionRepository(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
 
-            val audioSaved = tryInsertIntoMediaStore(
+            val audioUri = tryInsertIntoMediaStore(
                 resolver = resolver,
                 collectionUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 displayName = safeFilename,
@@ -627,12 +633,16 @@ class ConversionRepository(private val context: Context) {
                 sourceFile = output.outputFile,
                 onProgressPercent = onProgressPercent
             )
-            if (audioSaved) {
+            if (audioUri != null) {
                 onProgressPercent(100)
-                return@withContext "Music/SonusEncoder/$safeFilename"
+                return@withContext SavedFileResult(
+                    displayPath = "Music/SonusEncoder/$safeFilename",
+                    uri = audioUri,
+                    mimeType = output.mimeType
+                )
             }
 
-            val downloadsSaved = tryInsertIntoMediaStore(
+            val downloadsUri = tryInsertIntoMediaStore(
                 resolver = resolver,
                 collectionUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 displayName = safeFilename,
@@ -640,7 +650,7 @@ class ConversionRepository(private val context: Context) {
                 relativePath = "${Environment.DIRECTORY_DOWNLOADS}/SonusEncoder",
                 sourceFile = output.outputFile,
                 onProgressPercent = onProgressPercent
-            ) || tryInsertIntoMediaStore(
+            ) ?: tryInsertIntoMediaStore(
                 resolver = resolver,
                 collectionUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 displayName = safeFilename,
@@ -649,9 +659,13 @@ class ConversionRepository(private val context: Context) {
                 sourceFile = output.outputFile,
                 onProgressPercent = onProgressPercent
             )
-            if (downloadsSaved) {
+            if (downloadsUri != null) {
                 onProgressPercent(100)
-                return@withContext "Downloads/SonusEncoder/$safeFilename"
+                return@withContext SavedFileResult(
+                    displayPath = "Downloads/SonusEncoder/$safeFilename",
+                    uri = downloadsUri,
+                    mimeType = output.mimeType
+                )
             }
 
             throw IllegalStateException("Could not save $safeFilename to Music or Downloads storage.")
@@ -679,7 +693,11 @@ class ConversionRepository(private val context: Context) {
                 }
             }
             onProgressPercent(100)
-            dest.absolutePath
+            SavedFileResult(
+                displayPath = dest.absolutePath,
+                uri = null,
+                mimeType = output.mimeType
+            )
         }
     }
 
@@ -691,8 +709,8 @@ class ConversionRepository(private val context: Context) {
         relativePath: String,
         sourceFile: File,
         onProgressPercent: (Int) -> Unit
-    ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         var itemUri: Uri? = null
         return try {
             val values = ContentValues().apply {
@@ -701,11 +719,11 @@ class ConversionRepository(private val context: Context) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            itemUri = resolver.insert(collectionUri, values) ?: return false
+            itemUri = resolver.insert(collectionUri, values) ?: return null
 
             val outStream = resolver.openOutputStream(itemUri, "w") ?: run {
                 resolver.delete(itemUri, null, null)
-                return false
+                return null
             }
             val total = sourceFile.length().coerceAtLeast(1L)
             var copied = 0L
@@ -732,7 +750,7 @@ class ConversionRepository(private val context: Context) {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }
             resolver.update(itemUri, finalizeValues, null, null)
-            true
+            itemUri
         } catch (_: Throwable) {
             if (itemUri != null) {
                 try {
@@ -740,7 +758,19 @@ class ConversionRepository(private val context: Context) {
                 } catch (_: Exception) {
                 }
             }
-            false
+            null
+        }
+    }
+
+    fun buildOpenSavedFileIntent(savedUri: Uri?, output: ConversionOutput): Intent {
+        val targetUri = savedUri ?: FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            output.outputFile
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(targetUri, output.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 

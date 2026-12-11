@@ -36,14 +36,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -104,7 +100,6 @@ fun MediaInfoScreen(
     }
     var viewMode by remember(pageState.title, pageState.sourceKind) { mutableStateOf(MediaInfoViewMode.STRUCTURED) }
     var selectedFilter by remember(pageState.title, pageState.sourceKind) { mutableStateOf("All") }
-    var searchQuery by remember(pageState.title, pageState.sourceKind) { mutableStateOf("") }
     var copiedLabel by remember(pageState.title, pageState.sourceKind) { mutableStateOf<String?>(null) }
     var lastCopiedRowKey by remember(pageState.title, pageState.sourceKind) { mutableStateOf<String?>(null) }
 
@@ -373,21 +368,10 @@ fun MediaInfoScreen(
                     }
                     cats.toList()
                 }
-                val normalizedQuery = searchQuery.trim()
-                val filteredSections = remember(report, selectedFilter, normalizedQuery) {
-                    report.sections.mapNotNull { sec ->
+                val filteredSections = remember(report, selectedFilter) {
+                    report.sections.filter { sec ->
                         val base = sec.title.substringBefore(" #").trim()
-                        val matchesCat = selectedFilter == "All" || base.equals(selectedFilter, ignoreCase = true)
-                        if (!matchesCat) return@mapNotNull null
-                        if (normalizedQuery.isBlank()) {
-                            sec
-                        } else {
-                            val matchingFields = sec.fields.filter { (k, v) ->
-                                k.contains(normalizedQuery, ignoreCase = true) ||
-                                    v.contains(normalizedQuery, ignoreCase = true)
-                            }
-                            if (matchingFields.isEmpty()) null else sec.copy(fields = matchingFields)
-                        }
+                        selectedFilter == "All" || base.equals(selectedFilter, ignoreCase = true)
                     }
                 }
 
@@ -461,105 +445,51 @@ fun MediaInfoScreen(
                             }
                         }
                     } else {
-                        item(key = "filter_and_search", contentType = "filter_bar") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (filterOptions.size > 2) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        filterOptions.forEach { cat ->
-                                            val isSelected = selectedFilter == cat
-                                            val chipBg by animateColorAsState(
-                                                targetValue = if (isSelected) colors.primary else colors.surfaceContainerHigh,
-                                                animationSpec = SonusMotion.ColorExpressive,
-                                                label = "mi_cat_bg_$cat"
+                        if (filterOptions.size > 2) {
+                            item(key = "category_filter_bar", contentType = "filter_bar") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    filterOptions.forEach { cat ->
+                                        val isSelected = selectedFilter == cat
+                                        val chipBg by animateColorAsState(
+                                            targetValue = if (isSelected) colors.primary else colors.surfaceContainerHigh,
+                                            animationSpec = SonusMotion.ColorExpressive,
+                                            label = "mi_cat_bg_$cat"
+                                        )
+                                        val chipFg by animateColorAsState(
+                                            targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                            animationSpec = SonusMotion.ColorExpressive,
+                                            label = "mi_cat_fg_$cat"
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = chipBg,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    SonusHaptics.tick(view)
+                                                    selectedFilter = cat
+                                                }
+                                        ) {
+                                            Text(
+                                                text = cat,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = chipFg,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                             )
-                                            val chipFg by animateColorAsState(
-                                                targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                                                animationSpec = SonusMotion.ColorExpressive,
-                                                label = "mi_cat_fg_$cat"
-                                            )
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = chipBg,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        SonusHaptics.tick(view)
-                                                        selectedFilter = cat
-                                                    }
-                                            ) {
-                                                Text(
-                                                    text = cat,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                    ),
-                                                    color = chipFg,
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                                )
-                                            }
                                         }
                                     }
                                 }
-
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    singleLine = true,
-                                    placeholder = {
-                                        Text(
-                                            text = "Search codec, bitrate, sampling...",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Search,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                                        {
-                                            IconButton(onClick = { searchQuery = "" }) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Clear search",
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    } else null,
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = colors.surfaceContainerLow,
-                                        unfocusedContainerColor = colors.surfaceContainerLow,
-                                        unfocusedBorderColor = colors.outlineVariant.copy(alpha = 0.5f)
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
                         }
 
-                        if (filteredSections.isEmpty()) {
-                            item(key = "no_matches", contentType = "empty") {
-                                Surface(
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = colors.surfaceContainerLow,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "No metadata fields matched \"$searchQuery\".",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
+                        if (filteredSections.isNotEmpty()) {
                             filteredSections.forEachIndexed { sectionIdx, section ->
                                 item(
                                     key = "sec_hdr_${section.title}_$sectionIdx",
