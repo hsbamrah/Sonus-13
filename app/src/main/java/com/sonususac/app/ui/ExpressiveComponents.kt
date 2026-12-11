@@ -148,16 +148,21 @@ fun ExpressiveMorphBadge(
         label = "morph_badge_fg"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "morph_badge_spin")
-    val spinDeg by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "morph_badge_deg"
-    )
+    val spinDeg: Float = if (isActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "morph_badge_spin")
+        val animDeg by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "morph_badge_deg"
+        )
+        animDeg
+    } else {
+        45f
+    }
 
     Box(
         modifier = modifier.size(size),
@@ -166,7 +171,7 @@ fun ExpressiveMorphBadge(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val androidPath = morph.toPath(progress = progress.coerceIn(0f, 1f))
             val composePath = androidPath.toScaledComposePath(this.size.minDimension)
-            rotate(degrees = if (isActive) spinDeg else 45f) {
+            rotate(degrees = spinDeg) {
                 drawPath(path = composePath, color = animatedBg)
             }
         }
@@ -263,16 +268,22 @@ fun ExpressiveWavyScrubber(
         label = "wavy_scrubber_amp"
     )
 
-    val infinite = rememberInfiniteTransition(label = "wavy_scrubber_phase")
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavy_scrubber_shift"
-    )
+    val wavePhase: Float = if (isPlaying && !isDragging) {
+        val infinite = rememberInfiniteTransition(label = "wavy_scrubber_phase")
+        val phaseAnim by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavy_scrubber_shift"
+        )
+        phaseAnim
+    } else {
+        0f
+    }
+    val wavePath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -343,7 +354,7 @@ fun ExpressiveWavyScrubber(
                         cap = StrokeCap.Round
                     )
                 } else {
-                    val path = Path()
+                    wavePath.reset()
                     val stepPx = 2.dp.toPx().coerceAtLeast(1.5f)
                     var x = padX
                     var first = true
@@ -353,16 +364,16 @@ fun ExpressiveWavyScrubber(
                         val theta = (x / wavelengthPx) * (2f * PI.toFloat()) - wavePhase
                         val y = cy + sin(theta.toDouble()).toFloat() * amplitudePx * edgeFade * startFade
                         if (first) {
-                            path.moveTo(x, y)
+                            wavePath.moveTo(x, y)
                             first = false
                         } else {
-                            path.lineTo(x, y)
+                            wavePath.lineTo(x, y)
                         }
                         x += stepPx
                     }
-                    path.lineTo(activeEnd, cy)
+                    wavePath.lineTo(activeEnd, cy)
                     drawPath(
-                        path = path,
+                        path = wavePath,
                         color = accentColor,
                         style = Stroke(
                             width = strokePx,
@@ -420,16 +431,29 @@ fun ExpressiveTwoSegmentWavyProgress(
         label = "seg_ver"
     )
 
-    val infinite = rememberInfiniteTransition(label = "wavy_progress")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavy_phase"
-    )
+    val anyWaveActive = if (isExtracting) {
+        (decFrac in 0.02f..0.99f) || (showVerifySegment && decFrac >= 1f && verFrac in 0.02f..0.99f)
+    } else {
+        (decFrac in 0.02f..0.99f) ||
+            (decFrac >= 1f && encFrac in 0.02f..0.99f) ||
+            (showVerifySegment && encFrac >= 1f && verFrac in 0.02f..0.99f)
+    }
+    val phase: Float = if (anyWaveActive) {
+        val infinite = rememberInfiniteTransition(label = "wavy_progress")
+        val phaseAnim by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavy_phase"
+        )
+        phaseAnim
+    } else {
+        0f
+    }
+    val segPath = remember { Path() }
 
     Canvas(
         modifier = modifier
@@ -476,7 +500,7 @@ fun ExpressiveTwoSegmentWavyProgress(
                     cap = StrokeCap.Round
                 )
             } else {
-                val path = Path()
+                segPath.reset()
                 var x = startX
                 val step = 2.dp.toPx()
                 var first = true
@@ -486,16 +510,16 @@ fun ExpressiveTwoSegmentWavyProgress(
                     val theta = (x / wavelength) * (2f * PI.toFloat()) - phase
                     val y = cy + sin(theta.toDouble()).toFloat() * amp * edge * startFade
                     if (first) {
-                        path.moveTo(x, y)
+                        segPath.moveTo(x, y)
                         first = false
                     } else {
-                        path.lineTo(x, y)
+                        segPath.lineTo(x, y)
                     }
                     x += step
                 }
-                path.lineTo(fillEnd, cy)
+                segPath.lineTo(fillEnd, cy)
                 drawPath(
-                    path = path,
+                    path = segPath,
                     color = color,
                     style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )

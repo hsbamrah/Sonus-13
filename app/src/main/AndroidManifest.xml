@@ -80,6 +80,7 @@
         <service
             android:name=".audio.EncodingForegroundService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="dataSync" />
 
         <provider

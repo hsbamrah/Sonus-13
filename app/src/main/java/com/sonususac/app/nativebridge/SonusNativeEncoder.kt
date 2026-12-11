@@ -14,8 +14,12 @@ object SonusNativeEncoder {
         System.loadLibrary("sonus_exhale")
     }
 
+    external fun nativeRequestCancel()
+
     external fun nativeEncodeWav(
         presetCode: String,
+        noiseFilling: Boolean,
+        indepFramePeriod: Int,
         inputWavPath: String,
         outputMp4Path: String,
         progressListener: NativeProgressListener?
@@ -25,6 +29,19 @@ object SonusNativeEncoder {
         bitrateKbps: Int,
         inputWavPath: String,
         outputOpusPath: String,
+        rateMode: Int,
+        application: Int,
+        signalHint: Int,
+        complexity: Int,
+        frameDurationTenthsMs: Int,
+        maxBandwidth: Int,
+        dtxEnabled: Boolean,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        coverArtBytes: ByteArray?,
         progressListener: NativeProgressListener?
     ): NativeEncodeResult
 
@@ -32,11 +49,17 @@ object SonusNativeEncoder {
         bitrateKbps: Int,
         inputWavPath: String,
         outputMp3Path: String,
+        rateMode: Int,
+        vbrQuality: Int,
+        stereoMode: Int,
+        algorithmQuality: Int,
+        lowpassHz: Int,
         title: String,
         artist: String,
         album: String,
         year: String,
         genre: String,
+        coverArtBytes: ByteArray?,
         progressListener: NativeProgressListener?
     ): NativeEncodeResult
 

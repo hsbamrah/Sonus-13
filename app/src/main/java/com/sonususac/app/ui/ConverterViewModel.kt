@@ -46,6 +46,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
 import androidx.palette.graphics.Palette
+import com.sonususac.app.audio.AdvancedCodecOptions
 import com.sonususac.app.audio.AndroidXheAacCapability
 import com.sonususac.app.audio.AtomInspectionReport
 import com.sonususac.app.audio.AudioDspProcessor
@@ -64,6 +65,8 @@ import com.sonususac.app.audio.ItemProcessingOptions
 import com.sonususac.app.audio.MediaInfoInspector
 import com.sonususac.app.audio.MediaInfoReport
 import com.sonususac.app.audio.NativeAndroidXheAacEncoder
+import com.sonususac.app.audio.OpusApplication
+import com.sonususac.app.audio.OpusFrameDuration
 import com.sonususac.app.audio.SampleRateOption
 import com.sonususac.app.audio.TargetFormat
 import com.sonususac.app.audio.XheAacEngine
@@ -212,6 +215,8 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     private var nextCompletedOutputEventId = 1L
 
     init {
+        // Ensure no stale foreground notification lingers from a previously killed process
+        EncodingForegroundService.stop(appContext)
         EncodingServiceBridge.setCancelHandler {
             cancelActiveConversion()
         }
@@ -496,6 +501,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     fun addAudioUris(uris: List<Uri>, fromShare: Boolean = false) {
         val uri = uris.firstOrNull() ?: return
         if (_uiState.value.isBatchRunning) {
+            runCatching { SonusNativeEncoder.nativeRequestCancel() }
             activeConversionJob?.cancel()
             activeConversionJob = null
             EncodingForegroundService.stop(appContext)
@@ -699,7 +705,8 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
             val range = EncodingCatalog.bitrateRangeFor(
                 current.format,
                 channels,
-                current.xheAacEngine
+                current.xheAacEngine,
+                current.advanced.heAacProfile
             )
             targetKbps.coerceIn(range.first, range.last)
         } else {
@@ -744,10 +751,43 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateAdvancedOptions(transform: (AdvancedCodecOptions) -> AdvancedCodecOptions) {
+        _uiState.update { state ->
+            val rawNext = transform(state.settings.advanced)
+            val clampedFrame = if (
+                rawNext.opusApplication == OpusApplication.LOW_DELAY &&
+                rawNext.opusFrameDuration.tenthsMs > 200
+            ) {
+                OpusFrameDuration.MS_20
+            } else {
+                rawNext.opusFrameDuration
+            }
+            val nextAdv = rawNext.copy(
+                opusComplexity = rawNext.opusComplexity.coerceIn(0, 10),
+                opusFrameDuration = clampedFrame,
+                mp3VbrQuality = rawNext.mp3VbrQuality.coerceIn(0, 9),
+                mp3AlgorithmQuality = rawNext.mp3AlgorithmQuality.coerceIn(0, 9),
+                flacCompressionLevel = rawNext.flacCompressionLevel.coerceIn(0, 8)
+            )
+            state.copy(settings = state.settings.copy(advanced = nextAdv))
+        }
+    }
+
+    fun resetAdvancedOptionsForCurrentCodec() {
+        _uiState.update { state ->
+            val reset = state.settings.advanced.resetFor(
+                state.settings.format,
+                state.settings.xheAacEngine
+            )
+            state.copy(settings = state.settings.copy(advanced = reset))
+        }
+    }
+
     fun removeItem(id: String) {
         val target = _uiState.value.queue.firstOrNull { it.id == id }
         val wasProcessing = target?.status == JobStatus.PROCESSING
         if (wasProcessing) {
+            runCatching { SonusNativeEncoder.nativeRequestCancel() }
             activeConversionJob?.cancel()
             activeConversionJob = null
             EncodingForegroundService.stop(appContext)
@@ -1595,6 +1635,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     // =========================================================================
 
     fun cancelActiveConversion() {
+        runCatching { SonusNativeEncoder.nativeRequestCancel() }
         activeConversionJob?.cancel()
         activeConversionJob = null
         EncodingForegroundService.stop(appContext)
@@ -2110,6 +2151,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         EncodingServiceBridge.setCancelHandler(null)
+        runCatching { SonusNativeEncoder.nativeRequestCancel() }
         EncodingForegroundService.stop(appContext)
         activeConversionJob?.cancel()
         mediaInfoJob?.cancel()

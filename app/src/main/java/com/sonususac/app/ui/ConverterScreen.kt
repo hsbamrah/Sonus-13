@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -143,6 +145,17 @@ import com.sonususac.app.audio.ChannelOption
 import com.sonususac.app.audio.ConversionPhase
 import com.sonususac.app.audio.EncodingCatalog
 import com.sonususac.app.audio.EncodingSettings
+import com.sonususac.app.audio.ExhaleIndepPeriod
+import com.sonususac.app.audio.HeAacProfileOption
+import com.sonususac.app.audio.MediaCodecBitrateMode
+import com.sonususac.app.audio.Mp3LowpassOption
+import com.sonususac.app.audio.Mp3RateMode
+import com.sonususac.app.audio.Mp3StereoMode
+import com.sonususac.app.audio.OpusApplication
+import com.sonususac.app.audio.OpusBandwidth
+import com.sonususac.app.audio.OpusFrameDuration
+import com.sonususac.app.audio.OpusRateMode
+import com.sonususac.app.audio.OpusSignalHint
 import com.sonususac.app.audio.SampleRateOption
 import com.sonususac.app.audio.TargetFormat
 import com.sonususac.app.audio.XheAacEngine
@@ -177,6 +190,18 @@ private data class ChangelogRelease(
 )
 
 private val SONUS_CHANGELOG = listOf(
+    ChangelogRelease(
+        version = "v1.6.0",
+        date = "Dec 11, 2026",
+        headline = "Full Advanced Codec Controls, Smooth Scrolling & Lifecycle Polish",
+        highlights = listOf(
+            "Added collapsible Advanced Options across all 6 codecs: full libopus 1.6.1 controls (VBR/CVBR/CBR, Audio/VoIP/Low-Delay, Music/Voice signal, Complexity 0–10, 2.5–60 ms frames, Max Bandwidth, DTX & VorbisComment cover art), LAME 4.0 MP3 (CBR/VBR V0–V9/ABR, Stereo mode, Algorithm Quality, Lowpass & ID3v2 cover art), exhale Noise Filling & Sync Frame interval, Android xHE-AAC bitrate mode & loudness metadata, HE-AAC v2/v1/AAC-LC profile, and FLAC compression levels 0–8.",
+            "Eliminated scrolling jitter by pausing idle 120Hz canvas loops, reusing drawing paths, and composing only the active pager tab while preserving per-tab scroll position.",
+            "Updated status-bar Live Updates icon to crisp plain percentage text without a surrounding box.",
+            "Made the bottom Encode button background fill track 0–100% individually for Decoding and Encoding.",
+            "Automatically cancels active tasks and clears foreground notifications when closing the app completely."
+        )
+    ),
     ChangelogRelease(
         version = "v1.5",
         date = "Dec 10, 2026",
@@ -253,6 +278,10 @@ fun ConverterScreen(
     var isDragHovering by remember { mutableStateOf(false) }
 
     val encodeListState = rememberLazyListState()
+    val outputListState = rememberLazyListState()
+    val extractListState = rememberLazyListState()
+    val compareListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
     val pagerState = rememberPagerState(
         initialPage = activeTab.ordinal,
         pageCount = { SonusNavTab.entries.size }
@@ -578,7 +607,7 @@ fun ConverterScreen(
                     HorizontalPager(
                         state = pagerState,
                         userScrollEnabled = false,
-                        beyondViewportPageCount = 4,
+                        beyondViewportPageCount = 0,
                         key = { it },
                         modifier = Modifier
                             .weight(1f)
@@ -605,6 +634,7 @@ fun ConverterScreen(
                             SonusNavTab.OUTPUT -> OutputTabContent(
                                 uiState = uiState,
                                 item = activeItem,
+                                listState = outputListState,
                                 viewModel = viewModel,
                                 onGoToEncode = { navigateToTab(SonusNavTab.ENCODE) },
                                 onGoToExtract = { navigateToTab(SonusNavTab.EXTRACT) },
@@ -630,6 +660,7 @@ fun ConverterScreen(
                             SonusNavTab.EXTRACT -> ExtractSingleTabContent(
                                 uiState = uiState,
                                 item = activeItem,
+                                listState = extractListState,
                                 viewModel = viewModel,
                                 onPickVideo = {
                                     singleMediaPicker.launch(arrayOf("video/*", "audio/*", "*/*"))
@@ -663,6 +694,7 @@ fun ConverterScreen(
                             SonusNavTab.COMPARE -> CompareTabContent(
                                 uiState = uiState,
                                 item = activeItem,
+                                listState = compareListState,
                                 viewModel = viewModel,
                                 onGoToEncode = { navigateToTab(SonusNavTab.ENCODE) },
                                 onOpenOutput = { navigateToTab(SonusNavTab.OUTPUT) },
@@ -675,6 +707,7 @@ fun ConverterScreen(
 
                             SonusNavTab.SETTINGS -> SettingsTabContent(
                                 uiState = uiState,
+                                listState = settingsListState,
                                 viewModel = viewModel
                             )
                         }
@@ -747,7 +780,12 @@ private fun EncodeMergedTabContent(
     val isEncoding = item?.status == JobStatus.PROCESSING && !item.isExtractingTask
     val channelsForRange = settings.channels.count ?: 2
     val effectiveKbps = EncodingCatalog.resolveTargetBitrateKbps(settings, channelsForRange)
-    val bitrateRange = EncodingCatalog.bitrateRangeFor(settings.format, channelsForRange, settings.xheAacEngine)
+    val bitrateRange = EncodingCatalog.bitrateRangeFor(
+        settings.format,
+        channelsForRange,
+        settings.xheAacEngine,
+        settings.advanced.heAacProfile
+    )
     val presets = EncodingCatalog.presetsFor(settings)
     val allowedRates = EncodingCatalog.sampleRatesFor(settings)
     val allowedChannels = EncodingCatalog.channelsFor(settings)
@@ -1139,7 +1177,7 @@ private fun EncodeMergedTabContent(
                                                 TargetFormat.USAC -> "Core · 5.1 OK"
                                                 TargetFormat.HE_AAC_V2 -> "SBR+PS · M4A"
                                                 TargetFormat.OPUS -> "libopus 1.6.1"
-                                                TargetFormat.MP3 -> "LAME 4.0 CBR"
+                                                TargetFormat.MP3 -> "LAME 4.0"
                                                 TargetFormat.FLAC -> "Bit-Exact Lossless"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
@@ -1189,6 +1227,8 @@ private fun EncodeMergedTabContent(
 
             if (!settings.format.isLossless) {
                 item(key = "bitrate_slider_card") {
+                    val isMp3Vbr = settings.format == TargetFormat.MP3 &&
+                        settings.advanced.mp3RateMode == Mp3RateMode.VBR
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = colors.surfaceContainerLow,
@@ -1198,73 +1238,151 @@ private fun EncodeMergedTabContent(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Bitrate",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.onSurface
-                                )
-                                Text(
-                                    text = "$effectiveKbps kbps",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = colors.primary
-                                )
-                            }
-
-                            Slider(
-                                value = effectiveKbps.toFloat().coerceIn(bitrateRange.first.toFloat(), bitrateRange.last.toFloat()),
-                                onValueChange = { raw ->
-                                    viewModel.selectBitrateKbps(raw.roundToInt())
-                                },
-                                valueRange = bitrateRange.first.toFloat()..bitrateRange.last.toFloat().coerceAtLeast(bitrateRange.first + 1f),
-                                enabled = !isEncoding,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = colors.primary,
-                                    activeTrackColor = colors.primary,
-                                    inactiveTrackColor = colors.surfaceContainerHighest
-                                )
-                            )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                presets.forEach { preset ->
-                                    val scaledKbps = EncodingCatalog.effectiveBitrateKbps(
-                                        stereoKbps = preset.stereoKbps,
-                                        channels = channelsForRange,
-                                        format = settings.format,
-                                        xheAacEngine = settings.xheAacEngine
+                            if (isMp3Vbr) {
+                                val vbrQ = settings.advanced.mp3VbrQuality
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "VBR Quality Tier",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
                                     )
-                                    val isChipSelected = settings.customBitrateKbps == null && settings.presetCode == preset.code
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (isChipSelected) colors.primary else colors.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .clickable(enabled = !isEncoding) {
-                                                SonusHaptics.tick(view)
-                                                viewModel.selectPresetCode(preset.code)
-                                            }
-                                    ) {
-                                        Text(
-                                            text = "${scaledKbps}k",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = if (isChipSelected) colors.onPrimary else colors.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    Text(
+                                        text = "V$vbrQ",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.primary
+                                    )
+                                }
+                                Slider(
+                                    value = vbrQ.toFloat(),
+                                    onValueChange = { raw ->
+                                        val q = raw.roundToInt().coerceIn(0, 9)
+                                        viewModel.updateAdvancedOptions { it.copy(mp3VbrQuality = q) }
+                                    },
+                                    valueRange = 0f..9f,
+                                    steps = 8,
+                                    enabled = !isEncoding,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = colors.primary,
+                                        activeTrackColor = colors.primary,
+                                        inactiveTrackColor = colors.surfaceContainerHighest
+                                    )
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(0, 2, 4, 6, 8).forEach { q ->
+                                        val isSelected = vbrQ == q
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(enabled = !isEncoding) {
+                                                    SonusHaptics.tick(view)
+                                                    viewModel.updateAdvancedOptions { it.copy(mp3VbrQuality = q) }
+                                                }
+                                        ) {
+                                            Text(
+                                                text = when (q) {
+                                                    0 -> "V0 (~245k)"
+                                                    2 -> "V2 (~190k)"
+                                                    4 -> "V4 (~165k)"
+                                                    6 -> "V6 (~115k)"
+                                                    else -> "V8 (~85k)"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (settings.format == TargetFormat.MP3 && settings.advanced.mp3RateMode == Mp3RateMode.ABR) {
+                                            "Average Bitrate"
+                                        } else {
+                                            "Bitrate"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "$effectiveKbps kbps",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.primary
+                                    )
+                                }
+
+                                Slider(
+                                    value = effectiveKbps.toFloat().coerceIn(bitrateRange.first.toFloat(), bitrateRange.last.toFloat()),
+                                    onValueChange = { raw ->
+                                        viewModel.selectBitrateKbps(raw.roundToInt())
+                                    },
+                                    valueRange = bitrateRange.first.toFloat()..bitrateRange.last.toFloat().coerceAtLeast(bitrateRange.first + 1f),
+                                    enabled = !isEncoding,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = colors.primary,
+                                        activeTrackColor = colors.primary,
+                                        inactiveTrackColor = colors.surfaceContainerHighest
+                                    )
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    presets.forEach { preset ->
+                                        val scaledKbps = EncodingCatalog.effectiveBitrateKbps(
+                                            stereoKbps = preset.stereoKbps,
+                                            channels = channelsForRange,
+                                            format = settings.format,
+                                            xheAacEngine = settings.xheAacEngine
                                         )
+                                        val isChipSelected = settings.customBitrateKbps == null && settings.presetCode == preset.code
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isChipSelected) colors.primary else colors.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(enabled = !isEncoding) {
+                                                    SonusHaptics.tick(view)
+                                                    viewModel.selectPresetCode(preset.code)
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "${scaledKbps}k",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isChipSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1409,6 +1527,15 @@ private fun EncodeMergedTabContent(
                     }
                 }
             }
+
+            // Collapsible Advanced Codec Options across all 6 codecs
+            item(key = "advanced_codec_options") {
+                AdvancedCodecOptionsCard(
+                    settings = settings,
+                    isEncoding = isEncoding,
+                    viewModel = viewModel
+                )
+            }
         }
 
         // Clean Anchored Encode CTA Bar
@@ -1426,17 +1553,18 @@ private fun EncodeMergedTabContent(
                 ) {
                     val currentOutput = item.output
                     if (isEncoding) {
-                        val overallPct = if (uiState.atomInspectionEnabled) {
-                            ((item.decodePercent * 45 + item.encodePercent * 45 + item.verifyPercent * 10) / 100)
-                                .coerceIn(0, 100)
-                        } else {
-                            ((item.decodePercent + item.encodePercent) / 2).coerceIn(0, 100)
+                        val phasePct = when (item.phase) {
+                            ConversionPhase.DECODING -> item.decodePercent
+                            ConversionPhase.INSPECTING -> item.verifyPercent
+                            else -> item.encodePercent
+                        }.coerceIn(0, 100)
+                        val phaseFillAnim = remember(item.phase) { Animatable(phasePct / 100f) }
+                        LaunchedEffect(item.phase, phasePct) {
+                            phaseFillAnim.animateTo(
+                                targetValue = (phasePct / 100f).coerceIn(0f, 1f),
+                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            )
                         }
-                        val animatedFill by animateFloatAsState(
-                            targetValue = (overallPct / 100f).coerceIn(0f, 1f),
-                            animationSpec = SonusMotion.ProgressSpring,
-                            label = "bottom_encode_progress"
-                        )
                         val bottomProgressLabel = when (item.phase) {
                             ConversionPhase.DECODING -> "Decoding · ${item.decodePercent}%"
                             ConversionPhase.INSPECTING -> "Verifying · ${item.verifyPercent}%"
@@ -1459,7 +1587,7 @@ private fun EncodeMergedTabContent(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .fillMaxWidth(animatedFill)
+                                        .fillMaxWidth(phaseFillAnim.value.coerceIn(0f, 1f))
                                         .background(activeFillColor)
                                 )
                                 Row(
@@ -1554,6 +1682,473 @@ private fun EncodeMergedTabContent(
     }
 }
 
+@Composable
+private fun AdvancedCodecOptionsCard(
+    settings: EncodingSettings,
+    isEncoding: Boolean,
+    viewModel: ConverterViewModel
+) {
+    val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val adv = settings.advanced
+    val summary = adv.summaryFor(settings.format, settings.xheAacEngine)
+    val isDefault = adv.isDefaultFor(settings.format, settings.xheAacEngine)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable {
+                        SonusHaptics.tick(view)
+                        expanded = !expanded
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.secondaryContainer,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = colors.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Advanced ${settings.format.shortLabel} Options",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!isDefault) {
+                    TextButton(
+                        onClick = {
+                            SonusHaptics.tick(view)
+                            viewModel.resetAdvancedOptionsForCurrentCodec()
+                        },
+                        enabled = !isEncoding,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Reset", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse advanced options" else "Expand advanced options",
+                    tint = colors.onSurfaceVariant
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when {
+                        settings.format == TargetFormat.OPUS -> {
+                            AdvancedOptionGroupLabel("Bitrate Mode")
+                            ExpressiveConnectedButtonGroup(
+                                options = OpusRateMode.entries,
+                                selected = adv.opusRateMode,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { mode -> viewModel.updateAdvancedOptions { it.copy(opusRateMode = mode) } }
+                            )
+
+                            AdvancedOptionGroupLabel("Application Profile")
+                            ExpressiveConnectedButtonGroup(
+                                options = OpusApplication.entries,
+                                selected = adv.opusApplication,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { app -> viewModel.updateAdvancedOptions { it.copy(opusApplication = app) } }
+                            )
+
+                            AdvancedOptionGroupLabel("Signal Hint")
+                            ExpressiveConnectedButtonGroup(
+                                options = OpusSignalHint.entries,
+                                selected = adv.opusSignalHint,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { sig -> viewModel.updateAdvancedOptions { it.copy(opusSignalHint = sig) } }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AdvancedOptionGroupLabel("Encoder Complexity (0–10)")
+                                Text(
+                                    text = "${adv.opusComplexity}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = colors.primary
+                                )
+                            }
+                            Slider(
+                                value = adv.opusComplexity.toFloat(),
+                                onValueChange = { raw ->
+                                    val c = raw.roundToInt().coerceIn(0, 10)
+                                    viewModel.updateAdvancedOptions { it.copy(opusComplexity = c) }
+                                },
+                                valueRange = 0f..10f,
+                                steps = 9,
+                                enabled = !isEncoding,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.primary,
+                                    activeTrackColor = colors.primary,
+                                    inactiveTrackColor = colors.surfaceContainerHighest
+                                )
+                            )
+
+                            AdvancedOptionGroupLabel(
+                                if (adv.opusApplication == OpusApplication.LOW_DELAY) {
+                                    "Frame Duration (≤20 ms in Low-Delay)"
+                                } else {
+                                    "Frame Duration"
+                                }
+                            )
+                            val frameOptions = if (adv.opusApplication == OpusApplication.LOW_DELAY) {
+                                OpusFrameDuration.entries.filter { it.tenthsMs <= 200 }
+                            } else {
+                                OpusFrameDuration.entries
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                frameOptions.forEach { dur ->
+                                    val selected = adv.opusFrameDuration == dur
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !isEncoding) {
+                                                SonusHaptics.tick(view)
+                                                viewModel.updateAdvancedOptions { it.copy(opusFrameDuration = dur) }
+                                            }
+                                    ) {
+                                        Text(
+                                            text = dur.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            AdvancedOptionGroupLabel("Max Audio Bandwidth")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OpusBandwidth.entries.forEach { bw ->
+                                    val selected = adv.opusMaxBandwidth == bw
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !isEncoding) {
+                                                SonusHaptics.tick(view)
+                                                viewModel.updateAdvancedOptions { it.copy(opusMaxBandwidth = bw) }
+                                            }
+                                    ) {
+                                        Text(
+                                            text = bw.shortLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "DTX (Discontinuous Transmission)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "Saves bitrate during silent pauses in speech/podcasts",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = adv.opusDtxEnabled,
+                                    enabled = !isEncoding,
+                                    onCheckedChange = { checked ->
+                                        SonusHaptics.toggle(view, checked)
+                                        viewModel.updateAdvancedOptions { it.copy(opusDtxEnabled = checked) }
+                                    }
+                                )
+                            }
+                        }
+
+                        settings.format == TargetFormat.MP3 -> {
+                            AdvancedOptionGroupLabel("Rate Control Mode")
+                            ExpressiveConnectedButtonGroup(
+                                options = Mp3RateMode.entries,
+                                selected = adv.mp3RateMode,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { mode -> viewModel.updateAdvancedOptions { it.copy(mp3RateMode = mode) } }
+                            )
+
+                            AdvancedOptionGroupLabel("Stereo Mode")
+                            ExpressiveConnectedButtonGroup(
+                                options = Mp3StereoMode.entries,
+                                selected = adv.mp3StereoMode,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { mode -> viewModel.updateAdvancedOptions { it.copy(mp3StereoMode = mode) } }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AdvancedOptionGroupLabel("Algorithm Quality (0 Best – 9 Fast)")
+                                Text(
+                                    text = "q=${adv.mp3AlgorithmQuality}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = colors.primary
+                                )
+                            }
+                            Slider(
+                                value = adv.mp3AlgorithmQuality.toFloat(),
+                                onValueChange = { raw ->
+                                    val q = raw.roundToInt().coerceIn(0, 9)
+                                    viewModel.updateAdvancedOptions { it.copy(mp3AlgorithmQuality = q) }
+                                },
+                                valueRange = 0f..9f,
+                                steps = 8,
+                                enabled = !isEncoding,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.primary,
+                                    activeTrackColor = colors.primary,
+                                    inactiveTrackColor = colors.surfaceContainerHighest
+                                )
+                            )
+
+                            AdvancedOptionGroupLabel("Lowpass Filter Cutoff")
+                            ExpressiveConnectedButtonGroup(
+                                options = Mp3LowpassOption.entries,
+                                selected = adv.mp3Lowpass,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { lp -> viewModel.updateAdvancedOptions { it.copy(mp3Lowpass = lp) } }
+                            )
+                        }
+
+                        settings.format == TargetFormat.XHE_AAC &&
+                            settings.xheAacEngine == XheAacEngine.ANDROID_MEDIACODEC -> {
+                            AdvancedOptionGroupLabel("MediaCodec Bitrate Mode")
+                            ExpressiveConnectedButtonGroup(
+                                options = MediaCodecBitrateMode.entries,
+                                selected = adv.androidXheBitrateMode,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { mode -> viewModel.updateAdvancedOptions { it.copy(androidXheBitrateMode = mode) } }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Preserve MPEG-D Loudness Box (ludt)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "Off keeps exact original playback volume; On retains encoder DRC loudness box",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = adv.androidXhePreserveLoudness,
+                                    enabled = !isEncoding,
+                                    onCheckedChange = { checked ->
+                                        SonusHaptics.toggle(view, checked)
+                                        viewModel.updateAdvancedOptions { it.copy(androidXhePreserveLoudness = checked) }
+                                    }
+                                )
+                            }
+                        }
+
+                        settings.format == TargetFormat.XHE_AAC || settings.format == TargetFormat.USAC -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "USAC Noise Filling",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "Synthesizes subtle background ambience for smoother low-bitrate sound",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = adv.exhaleNoiseFilling,
+                                    enabled = !isEncoding,
+                                    onCheckedChange = { checked ->
+                                        SonusHaptics.toggle(view, checked)
+                                        viewModel.updateAdvancedOptions { it.copy(exhaleNoiseFilling = checked) }
+                                    }
+                                )
+                            }
+
+                            AdvancedOptionGroupLabel("Independent Sync Frame Interval")
+                            ExpressiveConnectedButtonGroup(
+                                options = ExhaleIndepPeriod.entries,
+                                selected = adv.exhaleIndepPeriod,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { period -> viewModel.updateAdvancedOptions { it.copy(exhaleIndepPeriod = period) } }
+                            )
+                        }
+
+                        settings.format == TargetFormat.HE_AAC_V2 -> {
+                            AdvancedOptionGroupLabel("AAC Profile")
+                            ExpressiveConnectedButtonGroup(
+                                options = HeAacProfileOption.entries,
+                                selected = adv.heAacProfile,
+                                labelOf = { it.label },
+                                enabled = !isEncoding,
+                                onSelect = { profile -> viewModel.updateAdvancedOptions { it.copy(heAacProfile = profile) } }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Constant Bitrate (CBR)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "Request strict CBR from device AAC MediaCodec when supported",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = adv.heAacCbrMode,
+                                    enabled = !isEncoding,
+                                    onCheckedChange = { checked ->
+                                        SonusHaptics.toggle(view, checked)
+                                        viewModel.updateAdvancedOptions { it.copy(heAacCbrMode = checked) }
+                                    }
+                                )
+                            }
+                        }
+
+                        settings.format == TargetFormat.FLAC -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AdvancedOptionGroupLabel("FLAC Compression Level (0 Fast – 8 Smallest)")
+                                Text(
+                                    text = "L${adv.flacCompressionLevel}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = colors.primary
+                                )
+                            }
+                            Slider(
+                                value = adv.flacCompressionLevel.toFloat(),
+                                onValueChange = { raw ->
+                                    val lvl = raw.roundToInt().coerceIn(0, 8)
+                                    viewModel.updateAdvancedOptions { it.copy(flacCompressionLevel = lvl) }
+                                },
+                                valueRange = 0f..8f,
+                                steps = 7,
+                                enabled = !isEncoding,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.primary,
+                                    activeTrackColor = colors.primary,
+                                    inactiveTrackColor = colors.surfaceContainerHighest
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdvancedOptionGroupLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
 // =============================================================================
 // TAB 2: OUTPUT (DEDICATED COMPLETED OUTPUT & INSPECTOR PAGE)
 // =============================================================================
@@ -1562,6 +2157,7 @@ private fun EncodeMergedTabContent(
 private fun OutputTabContent(
     uiState: ConverterUiState,
     item: AudioQueueItem?,
+    listState: LazyListState,
     viewModel: ConverterViewModel,
     onGoToEncode: () -> Unit,
     onGoToExtract: () -> Unit,
@@ -1661,6 +2257,7 @@ private fun OutputTabContent(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2075,6 +2672,7 @@ private fun OutputTabContent(
 private fun ExtractSingleTabContent(
     uiState: ConverterUiState,
     item: AudioQueueItem?,
+    listState: LazyListState,
     viewModel: ConverterViewModel,
     onPickVideo: () -> Unit,
     onExtract: (String) -> Unit,
@@ -2156,6 +2754,7 @@ private fun ExtractSingleTabContent(
     val outFrac = (item.outputPositionMs.toFloat() / outDur.toFloat()).coerceIn(0f, 1f)
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2524,6 +3123,7 @@ private fun ExtractSingleTabContent(
 private fun CompareTabContent(
     uiState: ConverterUiState,
     item: AudioQueueItem?,
+    listState: LazyListState,
     viewModel: ConverterViewModel,
     onGoToEncode: () -> Unit,
     onOpenOutput: () -> Unit,
@@ -2646,6 +3246,7 @@ private fun CompareTabContent(
     } else 0
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2827,12 +3428,13 @@ private fun CompareTabContent(
 @Composable
 private fun SettingsTabContent(
     uiState: ConverterUiState,
+    listState: LazyListState,
     viewModel: ConverterViewModel
 ) {
     val colors = MaterialTheme.colorScheme
     val view = LocalView.current
     val versions = viewModel.encoderVersions
-    var expandedVersion by rememberSaveable { mutableStateOf("v1.5") }
+    var expandedVersion by rememberSaveable { mutableStateOf("v1.6.0") }
 
     val libraries = remember(versions) {
         listOf(
@@ -2851,6 +3453,7 @@ private fun SettingsTabContent(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -3015,7 +3618,7 @@ private fun SettingsTabContent(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Sonus Encoder v1.5",
+                                text = "Sonus Encoder v1.6.0",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onPrimaryContainer
                             )

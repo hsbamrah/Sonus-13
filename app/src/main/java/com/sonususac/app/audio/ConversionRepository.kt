@@ -403,9 +403,11 @@ class ConversionRepository(private val context: Context) {
             val stats: ExhaleStats
             val engineLabel: String
 
+            val adv = settings.advanced
             val willPostTag = settings.preserveMetadata &&
                 settings.container.supportsMetadata &&
-                settings.format != TargetFormat.MP3
+                settings.format != TargetFormat.MP3 &&
+                settings.format != TargetFormat.OPUS
             val maxEncPct = if (willPostTag) 98 else 100
             val scaleEncodePct: (Int) -> Int = { rawPct ->
                 ((rawPct.coerceIn(0, 100) * maxEncPct) / 100).coerceIn(0, maxEncPct)
@@ -417,6 +419,8 @@ class ConversionRepository(private val context: Context) {
                         inputWavFile = tempWav,
                         outputMp4File = outputFile,
                         bitrateKbps = effectiveKbps,
+                        bitrateMode = adv.androidXheBitrateMode.nativeCode,
+                        preserveLoudnessMeta = adv.androidXhePreserveLoudness,
                         onProgressPercent = { encodePct ->
                             val scaled = scaleEncodePct(encodePct)
                             onProgress(
@@ -438,6 +442,8 @@ class ConversionRepository(private val context: Context) {
                         inputWavFile = tempWav,
                         outputMp4File = outputFile,
                         bitrateKbps = effectiveKbps,
+                        aacProfileMode = adv.heAacProfile.nativeCode,
+                        bitrateMode = if (adv.heAacCbrMode) 1 else 0,
                         onProgressPercent = { encodePct ->
                             val scaled = scaleEncodePct(encodePct)
                             onProgress(
@@ -458,6 +464,7 @@ class ConversionRepository(private val context: Context) {
                     val flacRes = AdditionalEncoders.encodeFlac(
                         inputWavFile = tempWav,
                         outputFlacFile = outputFile,
+                        compressionLevel = adv.flacCompressionLevel,
                         onProgressPercent = { encodePct ->
                             val scaled = scaleEncodePct(encodePct)
                             onProgress(
@@ -487,17 +494,27 @@ class ConversionRepository(private val context: Context) {
                         )
                     }
                     val tags = if (settings.preserveMetadata) metadataTags else AudioMetadataTags()
+                    val artBytes = if (settings.preserveMetadata) coverArtBytes else null
                     val nativeRes = SonusNativeEncoder.nativeEncodeMp3Wav(
                         bitrateKbps = effectiveKbps,
                         inputWavPath = tempWav.absolutePath,
                         outputMp3Path = outputFile.absolutePath,
+                        rateMode = adv.mp3RateMode.nativeCode,
+                        vbrQuality = adv.mp3VbrQuality,
+                        stereoMode = adv.mp3StereoMode.nativeCode,
+                        algorithmQuality = adv.mp3AlgorithmQuality,
+                        lowpassHz = adv.mp3Lowpass.hz,
                         title = tags.title,
                         artist = tags.artist,
                         album = tags.album,
                         year = tags.year,
                         genre = tags.genre,
+                        coverArtBytes = artBytes,
                         progressListener = progressListener
                     )
+                    if (nativeRes.exitCode == -99) {
+                        throw kotlinx.coroutines.CancellationException("MP3 encoding cancelled.")
+                    }
                     if (nativeRes.exitCode != 0 || !outputFile.exists() || outputFile.length() == 0L) {
                         val detail = nativeRes.log.trim().ifBlank { "LAME exited with code ${nativeRes.exitCode}" }
                         throw IllegalStateException("MP3 encoding failed: $detail")
@@ -529,21 +546,41 @@ class ConversionRepository(private val context: Context) {
                     }
 
                     val nativeRes = if (settings.format == TargetFormat.OPUS) {
+                        val tags = if (settings.preserveMetadata) metadataTags else AudioMetadataTags()
+                        val artBytes = if (settings.preserveMetadata) coverArtBytes else null
                         SonusNativeEncoder.nativeEncodeOpusWav(
                             bitrateKbps = effectiveKbps,
                             inputWavPath = tempWav.absolutePath,
                             outputOpusPath = outputFile.absolutePath,
+                            rateMode = adv.opusRateMode.nativeCode,
+                            application = adv.opusApplication.nativeCode,
+                            signalHint = adv.opusSignalHint.nativeCode,
+                            complexity = adv.opusComplexity,
+                            frameDurationTenthsMs = adv.opusFrameDuration.tenthsMs,
+                            maxBandwidth = adv.opusMaxBandwidth.nativeCode,
+                            dtxEnabled = adv.opusDtxEnabled,
+                            title = tags.title,
+                            artist = tags.artist,
+                            album = tags.album,
+                            year = tags.year,
+                            genre = tags.genre,
+                            coverArtBytes = artBytes,
                             progressListener = progressListener
                         )
                     } else {
                         SonusNativeEncoder.nativeEncodeWav(
                             presetCode = settings.presetCode,
+                            noiseFilling = adv.exhaleNoiseFilling,
+                            indepFramePeriod = adv.exhaleIndepPeriod.periodValue,
                             inputWavPath = tempWav.absolutePath,
                             outputMp4Path = outputFile.absolutePath,
                             progressListener = progressListener
                         )
                     }
 
+                    if (nativeRes.exitCode == -99) {
+                        throw kotlinx.coroutines.CancellationException("Encoding cancelled.")
+                    }
                     if (nativeRes.exitCode != 0 || !outputFile.exists() || outputFile.length() == 0L) {
                         val detail = nativeRes.log
                             .replace(Regex("\\u001B\\[[0-9;]*m"), "")

@@ -218,6 +218,8 @@ object NativeAndroidXheAacEncoder {
         inputWavFile: File,
         outputMp4File: File,
         bitrateKbps: Int,
+        bitrateMode: Int = 0,
+        preserveLoudnessMeta: Boolean = false,
         onProgressPercent: (Int) -> Unit
     ): AndroidEncodeResult {
         val capability = probeDeviceSupport()
@@ -250,18 +252,35 @@ object NativeAndroidXheAacEncoder {
                     capability.maxBitrateKbps ?: EncodingCatalog.ANDROID_XHE_MAX_KBPS
                 )
 
-                val mediaFormat = MediaFormat.createAudioFormat(
-                    MediaFormat.MIMETYPE_AUDIO_AAC,
-                    wav.sampleRate,
-                    wav.channels
-                ).apply {
-                    setInteger(MediaFormat.KEY_BIT_RATE, clampedKbps * 1000)
-                    setInteger(MediaFormat.KEY_AAC_PROFILE, AAC_OBJECT_XHE_PROFILE)
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, max(16384, wav.channels * 4096))
-                }
+                fun buildMediaFormat(includeBitrateMode: Boolean): MediaFormat =
+                    MediaFormat.createAudioFormat(
+                        MediaFormat.MIMETYPE_AUDIO_AAC,
+                        wav.sampleRate,
+                        wav.channels
+                    ).apply {
+                        setInteger(MediaFormat.KEY_BIT_RATE, clampedKbps * 1000)
+                        setInteger(MediaFormat.KEY_AAC_PROFILE, AAC_OBJECT_XHE_PROFILE)
+                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, max(16384, wav.channels * 4096))
+                        if (includeBitrateMode && bitrateMode != 0) {
+                            val modeConst = when (bitrateMode) {
+                                1 -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                                2 -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+                                3 -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ
+                                else -> null
+                            }
+                            if (modeConst != null) {
+                                setInteger(MediaFormat.KEY_BITRATE_MODE, modeConst)
+                            }
+                        }
+                    }
 
                 codec = MediaCodec.createByCodecName(capability.codecName)
-                codec!!.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                try {
+                    codec!!.configure(buildMediaFormat(includeBitrateMode = bitrateMode != 0), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                } catch (_: Throwable) {
+                    codec!!.reset()
+                    codec!!.configure(buildMediaFormat(includeBitrateMode = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                }
                 codec!!.start()
 
                 muxer = MediaMuxer(
@@ -282,6 +301,9 @@ object NativeAndroidXheAacEncoder {
                 val staging = ByteArray(16384)
 
                 while (!outputDone) {
+                    if (Thread.currentThread().isInterrupted) {
+                        throw InterruptedException("Android xHE-AAC encoding cancelled.")
+                    }
                     if (!inputDone) {
                         val inIdx = codec!!.dequeueInputBuffer(10_000)
                         if (inIdx >= 0) {
@@ -388,9 +410,11 @@ object NativeAndroidXheAacEncoder {
                 muxer!!.release()
                 muxer = null
 
-                // Neutralize any MPEG-D loudness (ludt) box so Android & third-party players
+                // Neutralize any MPEG-D loudness (ludt) box by default so Android & third-party players
                 // reproduce Android MediaCodec xHE-AAC at exact 0 dB unity volume matching original.
-                neutralizeLoudnessBoxesInPlace(outputMp4File)
+                if (!preserveLoudnessMeta) {
+                    neutralizeLoudnessBoxesInPlace(outputMp4File)
+                }
 
                 onProgressPercent(100)
 

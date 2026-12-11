@@ -12,7 +12,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -79,6 +78,13 @@ class EncodingForegroundService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        EncodingServiceBridge.triggerCancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun ensureNotificationChannel() {
@@ -162,8 +168,8 @@ class EncodingForegroundService : Service() {
     }
 
     /**
-     * Renders a crisp monochrome alpha-mask percentage chip bitmap (e.g. "64%")
-     * for the Android status bar small icon so live progress is visible immediately
+     * Renders crisp, plain monochrome percentage text (e.g. "64%") with no surrounding box
+     * for the Android status bar small icon so live progress is clean and readable
      * when the app is minimized across all Android versions (API 26–36+).
      */
     private fun createLivePercentageBadgeBitmap(progress: Int): Bitmap {
@@ -172,25 +178,17 @@ class EncodingForegroundService : Service() {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 5.5f
-        }
-        val pillRect = RectF(4f, 14f, size - 4f, size - 14f)
-        canvas.drawRoundRect(pillRect, 22f, 22f, borderPaint)
-
         val label = "$clamped%"
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             textSize = when {
-                clamped >= 100 -> 34f
-                clamped >= 10 -> 42f
-                else -> 46f
+                clamped >= 100 -> 44f
+                clamped >= 10 -> 56f
+                else -> 64f
             }
-            letterSpacing = -0.04f
+            letterSpacing = -0.05f
         }
         val fm = textPaint.fontMetrics
         val baseline = (size / 2f) - ((fm.ascent + fm.descent) / 2f)

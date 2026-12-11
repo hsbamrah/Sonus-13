@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelProvider
+import com.sonususac.app.audio.EncodingForegroundService
 import com.sonususac.app.ui.AppThemeMode
 import com.sonususac.app.ui.ConverterScreen
 import com.sonususac.app.ui.ConverterViewModel
@@ -71,6 +72,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingShareIntent(intent)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && ::converterViewModel.isInitialized) {
+            converterViewModel.cancelActiveConversion()
+            EncodingForegroundService.stop(applicationContext)
+        }
+        super.onDestroy()
     }
 
     private fun handleIncomingShareIntent(incoming: Intent?) {
