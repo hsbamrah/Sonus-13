@@ -584,7 +584,7 @@ fun ConverterScreen(
                     }
 
                     // Essential 4-second bottom toast (replaces top popups)
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = uiState.statusBanner != null,
                         enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
                         exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 2 },
@@ -699,7 +699,7 @@ private fun EncodeMergedTabContent(
     val presets = EncodingCatalog.presetsFor(settings)
     val allowedRates = EncodingCatalog.sampleRatesFor(settings)
     val allowedChannels = EncodingCatalog.channelsFor(settings)
-    val allowedContainers = EncodingCatalog.containersFor(settings)
+    val allowedContainers = EncodingCatalog.containersFor(settings.format)
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
