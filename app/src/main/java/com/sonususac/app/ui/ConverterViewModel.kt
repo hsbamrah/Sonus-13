@@ -1756,7 +1756,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                             verifyPercent = update.verifyPercent
                         )
                     }
-                    if (pct - lastServiceNotifPct >= 4 || pct == 100) {
+                    if (pct - lastServiceNotifPct >= 2 || pct == 100) {
                         lastServiceNotifPct = pct
                         EncodingForegroundService.updateProgress(
                             appContext,
@@ -1797,8 +1797,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     errorMessage = null
                 )
             }
-            val completedEventId = nextCompletedOutputEventId++
-            _uiState.update { it.copy(completedOutputEventId = completedEventId) }
+            // Keep extracted audio right on the Extract page (do not auto-jump to Output)
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -1879,7 +1878,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                             verifyPercent = update.verifyPercent
                         )
                     }
-                    if (overallPct - lastServiceNotifPct >= 4 || overallPct == 100) {
+                    if (overallPct - lastServiceNotifPct >= 2 || overallPct == 100) {
                         lastServiceNotifPct = overallPct
                         val svcPhase = when (update.phase) {
                             ConversionPhase.DECODING -> EncodingForegroundService.PHASE_DECODE
@@ -1964,6 +1963,128 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (ex: Exception) {
                 updateItem(id) { it.copy(saveProgressPercent = null) }
                 showBanner("Save failed: ${ex.message ?: "storage error"}")
+            }
+        }
+    }
+
+    /**
+     * Quick-renames the pending output filename before saving/sharing while preserving
+     * its container extension and resetting any prior saved-location state.
+     */
+    fun renameOutputFilename(id: String, newBaseName: String) {
+        val cleanedBase = newBaseName
+            .replace(Regex("[/\\\\:*?\"<>|\\r\\n]+"), "_")
+            .trim()
+            .trim('.')
+        if (cleanedBase.isBlank()) return
+        updateItem(id) { item ->
+            val currentOut = item.output ?: return@updateItem item
+            val currentName = currentOut.outputFilename
+            val dotIdx = currentName.lastIndexOf('.')
+            val ext = if (dotIdx > 0 && dotIdx < currentName.length - 1) {
+                currentName.substring(dotIdx)
+            } else {
+                ""
+            }
+            val nextFilename = "$cleanedBase$ext"
+            if (nextFilename == currentName) {
+                item
+            } else {
+                item.copy(
+                    output = currentOut.copy(outputFilename = nextFilename),
+                    savedLocation = null,
+                    savedUri = null
+                )
+            }
+        }
+    }
+
+    /**
+     * Stages an extracted audio file into a dedicated re-encode input slot and loads it
+     * directly into the Encoder queue so the user can re-encode the extracted track.
+     */
+    fun loadExtractedOutputIntoEncoder(id: String, onReady: () -> Unit = {}) {
+        val currentItem = _uiState.value.queue.firstOrNull { it.id == id } ?: return
+        val extracted = currentItem.output ?: return
+        if (!extracted.outputFile.exists()) {
+            showBanner("Extracted file is no longer available in cache. Please extract again.")
+            return
+        }
+        if (_uiState.value.isBatchRunning) {
+            activeConversionJob?.cancel()
+            activeConversionJob = null
+            EncodingForegroundService.stop(appContext)
+        }
+        stopPlayback()
+
+        val previousItems = _uiState.value.queue
+        val desiredName = extracted.outputFilename
+        val initialDuration = currentItem.outputDurationMs.takeIf { it > 0L } ?: extracted.durationMs
+
+        viewModelScope.launch {
+            try {
+                val (stagedUri, stagedFile) = repository.stageFileForReencode(extracted.outputFile, desiredName)
+                coverArtMap.clear()
+
+                val newItem = AudioQueueItem(
+                    id = UUID.randomUUID().toString(),
+                    uri = stagedUri,
+                    displayName = desiredName,
+                    sizeBytes = stagedFile.length(),
+                    isVideo = false,
+                    inputDurationMs = initialDuration,
+                    waveformPeaks = emptyList(),
+                    isExpanded = true
+                )
+
+                _uiState.update { state ->
+                    state.copy(
+                        queue = listOf(newItem),
+                        isBatchRunning = false,
+                        statusBanner = null,
+                        activeMediaInfoPage = null
+                    )
+                }
+
+                onReady()
+
+                if (previousItems.isNotEmpty()) {
+                    launch(Dispatchers.IO) {
+                        previousItems.forEach { old ->
+                            repository.deleteProjectCache(
+                                projectId = old.id,
+                                outputFile = old.output?.outputFile,
+                                clearAllIfQueueEmpty = true
+                            )
+                        }
+                    }
+                }
+
+                val durProbe = withContext(Dispatchers.IO) {
+                    probeFileDurationAndDolby(stagedFile)
+                }
+                val probe = repository.probeMediaDetails(stagedUri, desiredName)
+                var accentArgb: Int? = null
+                if (probe.coverArtBytes != null) {
+                    coverArtMap[newItem.id] = probe.coverArtBytes
+                    accentArgb = withContext(Dispatchers.Default) {
+                        extractArtAccentArgb(probe.coverArtBytes)
+                    }
+                }
+                updateItem(newItem.id) {
+                    it.copy(
+                        inputDurationMs = if (durProbe.durationMs > 0L) durProbe.durationMs else it.inputDurationMs,
+                        inputFrameAlignBytes = durProbe.frameAlignBytes,
+                        isVideo = false,
+                        audioTracks = probe.audioTracks,
+                        metadataTags = probe.tags,
+                        waveformPeaks = emptyList(),
+                        artAccentColorArgb = accentArgb ?: it.artAccentColorArgb,
+                        coverArtRevision = if (probe.coverArtBytes != null) it.coverArtRevision + 1 else it.coverArtRevision
+                    )
+                }
+            } catch (ex: Exception) {
+                showBanner("Could not load extracted audio into encoder: ${ex.message ?: "file error"}")
             }
         }
     }

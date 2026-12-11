@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,6 +47,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +82,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -249,6 +253,25 @@ fun ConverterScreen(
     var isDragHovering by remember { mutableStateOf(false) }
 
     val encodeListState = rememberLazyListState()
+    val pagerState = rememberPagerState(
+        initialPage = activeTab.ordinal,
+        pageCount = { SonusNavTab.entries.size }
+    )
+
+    // Keep all 5 tabs warm in HorizontalPager for instant, stutter-free rapid switching
+    LaunchedEffect(activeTab) {
+        val targetPage = activeTab.ordinal
+        if (pagerState.currentPage != targetPage) {
+            if (kotlin.math.abs(pagerState.currentPage - targetPage) <= 1) {
+                pagerState.animateScrollToPage(
+                    page = targetPage,
+                    animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                )
+            } else {
+                pagerState.scrollToPage(targetPage)
+            }
+        }
+    }
 
     fun navigateToTab(target: SonusNavTab) {
         if (target == activeTab) return
@@ -266,7 +289,7 @@ fun ConverterScreen(
         }
     }
 
-    // Automatically launch the finished file in the Output page once encoding/extraction completes
+    // Automatically launch the finished file in the Output page once encoding completes
     LaunchedEffect(uiState.completedOutputEventId) {
         if (uiState.completedOutputEventId > 0L) {
             navigateToTab(SonusNavTab.OUTPUT)
@@ -552,15 +575,16 @@ fun ConverterScreen(
                         }
                     }
 
-                    AnimatedContent(
-                        targetState = activeTab,
-                        transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(130)) },
-                        label = "tab_content",
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = false,
+                        beyondViewportPageCount = 4,
+                        key = { it },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                    ) { tab ->
-                        when (tab) {
+                    ) { pageIndex ->
+                        when (SonusNavTab.entries[pageIndex]) {
                             SonusNavTab.ENCODE -> EncodeMergedTabContent(
                                 uiState = uiState,
                                 item = activeItem,
@@ -614,7 +638,21 @@ fun ConverterScreen(
                                     ensureNotificationPermission()
                                     viewModel.extractSingle(id)
                                 },
-                                onOpenOutput = { navigateToTab(SonusNavTab.OUTPUT) },
+                                onReencodeExtracted = { id ->
+                                    viewModel.loadExtractedOutputIntoEncoder(id) {
+                                        navigateToTab(SonusNavTab.ENCODE)
+                                    }
+                                },
+                                onOpenSavedFile = { id ->
+                                    val intent = viewModel.openSavedFileIntentFor(id)
+                                    if (intent != null) {
+                                        try {
+                                            context.startActivity(Intent.createChooser(intent, "Open Saved Audio"))
+                                        } catch (_: Exception) {
+                                            viewModel.reportError("No app found on this device to open this audio file.")
+                                        }
+                                    }
+                                },
                                 onShare = { id ->
                                     viewModel.shareIntentFor(id)?.let { intent ->
                                         context.startActivity(Intent.createChooser(intent, "Share Extracted Audio"))
@@ -1609,6 +1647,18 @@ private fun OutputTabContent(
         (((out.inputSizeBytes - out.outputSizeBytes).toDouble() / out.inputSizeBytes.toDouble()) * 100.0).roundToInt()
     } else 0
     val isSaving = item.saveProgressPercent != null
+    var showRenameDialog by remember(item.id) { mutableStateOf(false) }
+
+    if (showRenameDialog) {
+        RenameOutputFilenameDialog(
+            currentFilename = out.outputFilename,
+            onDismiss = { showRenameDialog = false },
+            onConfirm = { newBase ->
+                viewModel.renameOutputFilename(item.id, newBase)
+                showRenameDialog = false
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1631,13 +1681,38 @@ private fun OutputTabContent(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.primary
                     )
-                    Text(
-                        text = out.outputFilename,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceContainerLowest.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                SonusHaptics.tick(view)
+                                showRenameDialog = true
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = out.outputFilename,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Rename output file",
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = buildString {
                             append(out.encoderEngineLabel)
@@ -2003,7 +2078,8 @@ private fun ExtractSingleTabContent(
     viewModel: ConverterViewModel,
     onPickVideo: () -> Unit,
     onExtract: (String) -> Unit,
-    onOpenOutput: () -> Unit,
+    onReencodeExtracted: (String) -> Unit,
+    onOpenSavedFile: (String) -> Unit,
     onShare: (String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -2216,6 +2292,19 @@ private fun ExtractSingleTabContent(
         if (extractedOut != null) {
             item(key = "extract_result_card") {
                 val isSaving = item.saveProgressPercent != null
+                var showExtractRenameDialog by remember(item.id) { mutableStateOf(false) }
+
+                if (showExtractRenameDialog) {
+                    RenameOutputFilenameDialog(
+                        currentFilename = extractedOut.outputFilename,
+                        onDismiss = { showExtractRenameDialog = false },
+                        onConfirm = { newBase ->
+                            viewModel.renameOutputFilename(item.id, newBase)
+                            showExtractRenameDialog = false
+                        }
+                    )
+                }
+
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = colors.secondaryContainer.copy(alpha = 0.65f),
@@ -2230,11 +2319,38 @@ private fun ExtractSingleTabContent(
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.secondary
                         )
-                        Text(
-                            text = extractedOut.outputFilename,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.onSurface
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.surfaceContainerLowest.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    SonusHaptics.tick(view)
+                                    showExtractRenameDialog = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = extractedOut.outputFilename,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Rename extracted file",
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "${formatFileSize(extractedOut.outputSizeBytes)} · ${extractedOut.encoderEngineLabel}",
                             style = MaterialTheme.typography.bodySmall,
@@ -2281,24 +2397,101 @@ private fun ExtractSingleTabContent(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Button(
                                 onClick = { viewModel.saveItemToMusic(item.id) },
                                 enabled = !isSaving,
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
                             ) {
                                 Icon(
                                     imageVector = if (item.savedLocation != null) Icons.Rounded.Check else Icons.Rounded.Download,
                                     contentDescription = null,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (item.savedLocation != null) "Saved" else "Save")
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (item.savedLocation != null) "Saved" else "Save",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            FilledTonalIconButton(onClick = { onShare(item.id) }) {
+                            FilledTonalButton(
+                                onClick = {
+                                    SonusHaptics.confirm(view)
+                                    onReencodeExtracted(item.id)
+                                },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Re-encode",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = { onShare(item.id) },
+                                modifier = Modifier.size(44.dp)
+                            ) {
                                 Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        item.savedLocation?.let { savedPath ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.surfaceContainerLowest.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        SonusHaptics.tick(view)
+                                        onOpenSavedFile(item.id)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = colors.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = savedPath,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = colors.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        contentDescription = "Open saved file",
+                                        tint = colors.secondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -2315,11 +2508,6 @@ private fun ExtractSingleTabContent(
                                     onClick = { viewModel.openOutputMediaInfo(item.id, InspectorTab.ATOMS) }
                                 )
                             }
-                            CompactActionPill(
-                                icon = Icons.Rounded.LibraryMusic,
-                                label = "Output",
-                                onClick = onOpenOutput
-                            )
                         }
                     }
                 }
@@ -3088,6 +3276,67 @@ private fun MetadataTagEditorSheet(
             }
         }
     }
+}
+
+@Composable
+private fun RenameOutputFilenameDialog(
+    currentFilename: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val dotIdx = currentFilename.lastIndexOf('.')
+    val initialBase = if (dotIdx > 0 && dotIdx < currentFilename.length - 1) {
+        currentFilename.substring(0, dotIdx)
+    } else {
+        currentFilename
+    }
+    val ext = if (dotIdx > 0 && dotIdx < currentFilename.length - 1) {
+        currentFilename.substring(dotIdx)
+    } else {
+        ""
+    }
+    var draftName by remember(currentFilename) { mutableStateOf(initialBase) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Rename Output File",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    label = { Text("Filename") },
+                    suffix = if (ext.isNotEmpty()) {
+                        { Text(ext, style = MaterialTheme.typography.bodyMedium) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(draftName) },
+                enabled = draftName.trim().trim('.').isNotBlank(),
+                shape = CircleShape
+            ) {
+                Text("Rename")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 private fun formatFileSize(bytes: Long): String = when {

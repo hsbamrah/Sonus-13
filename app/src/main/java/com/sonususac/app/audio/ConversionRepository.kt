@@ -163,6 +163,51 @@ class ConversionRepository(private val context: Context) {
     }
 
     /**
+     * Copies an extracted audio file into a dedicated reencode_inputs cache folder
+     * (outside encoded/ cleanup) and returns a FileProvider content:// URI so the
+     * user can load it directly into the Encoder without losing the source bytes.
+     */
+    suspend fun stageFileForReencode(
+        sourceFile: File,
+        desiredFilename: String
+    ): Pair<Uri, File> = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "reencode_inputs").apply { mkdirs() }
+        val safeName = desiredFilename
+            .replace(Regex("[/\\\\:*?\"<>|\\r\\n]+"), "_")
+            .trim()
+            .ifBlank { sourceFile.name.ifBlank { "extracted_audio.m4a" } }
+        val destFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+
+        // Copy extracted stream bytes before pruning any older staged re-encode inputs
+        FileInputStream(sourceFile).use { input ->
+            FileOutputStream(destFile).use { output ->
+                val buf = ByteArray(128 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    output.write(buf, 0, n)
+                }
+                output.flush()
+            }
+        }
+        dir.listFiles()?.forEach { old ->
+            if (old.absolutePath != destFile.absolutePath) {
+                try { old.delete() } catch (_: Exception) {}
+            }
+        }
+        val uri = try {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                destFile
+            )
+        } catch (_: Exception) {
+            Uri.fromFile(destFile)
+        }
+        uri to destFile
+    }
+
+    /**
      * Standalone lossless audio stream extraction (kept separate from codec encoding).
      */
     suspend fun extractAudioStream(

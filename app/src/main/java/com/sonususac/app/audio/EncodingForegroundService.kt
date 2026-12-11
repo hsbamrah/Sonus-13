@@ -8,10 +8,17 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.sonususac.app.MainActivity
 import java.util.concurrent.atomic.AtomicReference
 
@@ -137,8 +144,10 @@ class EncodingForegroundService : Service() {
             else -> "Encoding"
         }
 
+        val badgeIconCompat = IconCompat.createWithBitmap(createLivePercentageBadgeBitmap(clamped))
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(badgeIconCompat)
             .setContentTitle(title)
             .setContentText(detail)
             .setSubText("$phaseTag · $clamped%")
@@ -150,6 +159,44 @@ class EncodingForegroundService : Service() {
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
             .build()
+    }
+
+    /**
+     * Renders a crisp monochrome alpha-mask percentage chip bitmap (e.g. "64%")
+     * for the Android status bar small icon so live progress is visible immediately
+     * when the app is minimized across all Android versions (API 26–36+).
+     */
+    private fun createLivePercentageBadgeBitmap(progress: Int): Bitmap {
+        val clamped = progress.coerceIn(0, 100)
+        val size = 96
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 5.5f
+        }
+        val pillRect = RectF(4f, 14f, size - 4f, size - 14f)
+        canvas.drawRoundRect(pillRect, 22f, 22f, borderPaint)
+
+        val label = "$clamped%"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            textSize = when {
+                clamped >= 100 -> 34f
+                clamped >= 10 -> 42f
+                else -> 46f
+            }
+            letterSpacing = -0.04f
+        }
+        val fm = textPaint.fontMetrics
+        val baseline = (size / 2f) - ((fm.ascent + fm.descent) / 2f)
+        canvas.drawText(label, size / 2f, baseline, textPaint)
+
+        return bmp
     }
 
     /**
@@ -167,8 +214,9 @@ class EncodingForegroundService : Service() {
     ): Notification? {
         if (Build.VERSION.SDK_INT < 36) return null
         return try {
+            val badgeIcon = Icon.createWithBitmap(createLivePercentageBadgeBitmap(progress))
             val builder = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setSmallIcon(badgeIcon)
                 .setContentTitle(title)
                 .setContentText(detail)
                 .setOnlyAlertOnce(true)
@@ -176,7 +224,7 @@ class EncodingForegroundService : Service() {
                 .setContentIntent(openIntent)
                 .addAction(
                     Notification.Action.Builder(
-                        null as android.graphics.drawable.Icon?,
+                        null as Icon?,
                         "Cancel",
                         cancelIntent
                     ).build()
@@ -190,7 +238,7 @@ class EncodingForegroundService : Service() {
             } catch (_: Throwable) {
             }
             try {
-                val chipText = if (phase == PHASE_EXTRACT) "EXT $progress%" else "$progress%"
+                val chipText = "$progress%"
                 builder.javaClass
                     .getMethod("setShortCriticalText", CharSequence::class.java)
                     .invoke(builder, chipText)

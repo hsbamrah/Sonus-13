@@ -407,11 +407,6 @@ fun MediaInfoScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.primary
                                 )
-                                Text(
-                                    text = "Tap any row to copy",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant
-                                )
                             }
 
                             ExpressiveConnectedButtonGroup(
@@ -716,11 +711,6 @@ private fun AtomInspectorBody(
                     text = if (isOpus) "Ogg Opus Page Structure" else "Container Atom Hierarchy",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.primary
-                )
-                Text(
-                    text = "Tap row to copy",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant
                 )
             }
         }
