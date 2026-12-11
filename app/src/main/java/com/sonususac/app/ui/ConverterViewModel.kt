@@ -176,7 +176,7 @@ data class ConverterUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val paletteSeed: SonusPaletteSeed = SonusPaletteSeed.OCEAN_TEAL,
-    val atomInspectionEnabled: Boolean = true
+    val atomInspectionEnabled: Boolean = false
 ) {
     val activeItem: AudioQueueItem?
         get() = queue.firstOrNull()
@@ -224,7 +224,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         val savedPalette = prefs.getString(KEY_PALETTE_SEED, SonusPaletteSeed.OCEAN_TEAL.name)
             ?.let { name -> SonusPaletteSeed.entries.firstOrNull { it.name == name } }
             ?: SonusPaletteSeed.OCEAN_TEAL
-        val savedAtomInspection = prefs.getBoolean(KEY_ATOM_INSPECTION, true)
+        val savedAtomInspection = prefs.getBoolean(KEY_ATOM_INSPECTION, false)
         return ConverterUiState(
             themeMode = savedTheme,
             useDynamicColor = savedDynamic,
@@ -1696,28 +1696,8 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun computeSpeedAndEta(
-        inputDurationMs: Long,
-        startedAtMs: Long,
-        overallPct: Int
-    ): String? {
-        if (overallPct !in 3..99) return null
-        val elapsedMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(150L)
-        val remSec = (((elapsedMs * (100 - overallPct).toDouble()) / overallPct.toDouble()) / 1000.0)
-            .toInt()
-            .coerceAtLeast(1)
-        val etaStr = if (remSec >= 60) "${remSec / 60}m ${remSec % 60}s left" else "${remSec}s left"
-        if (inputDurationMs > 2000L) {
-            val processedAudioMs = inputDurationMs * (overallPct / 100.0)
-            val mult = (processedAudioMs / elapsedMs.toDouble()).coerceIn(0.1, 99.9)
-            return String.format(Locale.US, "%.1f× · %s", mult, etaStr)
-        }
-        return etaStr
-    }
-
     private suspend fun runItemExtraction(item: AudioQueueItem) {
         val previousOutputFile: File? = item.output?.outputFile
-        val startedAtMs = System.currentTimeMillis()
         val verifyEnabled = _uiState.value.atomInspectionEnabled
 
         updateItem(item.id) {
@@ -1763,12 +1743,11 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         update.decodePercent.coerceIn(0, 100)
                     }
-                    val speed = computeSpeedAndEta(latestItem.inputDurationMs, startedAtMs, pct)
                     updateItem(item.id) {
                         it.copy(
                             phase = update.phase,
                             stageLabel = update.stageLabel,
-                            speedLabel = speed,
+                            speedLabel = null,
                             decodePercent = update.decodePercent,
                             encodePercent = update.encodePercent,
                             verifyPercent = update.verifyPercent
@@ -1779,7 +1758,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                         EncodingForegroundService.updateProgress(
                             appContext,
                             latestItem.displayName,
-                            if (speed != null) "${update.stageLabel} · $speed" else update.stageLabel,
+                            update.stageLabel,
                             pct,
                             EncodingForegroundService.PHASE_EXTRACT
                         )
@@ -1838,7 +1817,6 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun runItemConversion(item: AudioQueueItem, settings: EncodingSettings) {
         val previousOutputFile: File? = item.output?.outputFile
-        val startedAtMs = System.currentTimeMillis()
         val verifyEnabled = _uiState.value.atomInspectionEnabled
 
         updateItem(item.id) {
@@ -1888,12 +1866,11 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         ((update.decodePercent + update.encodePercent) / 2).coerceIn(0, 100)
                     }
-                    val speed = computeSpeedAndEta(latestItem.inputDurationMs, startedAtMs, overallPct)
                     updateItem(item.id) {
                         it.copy(
                             phase = update.phase,
                             stageLabel = update.stageLabel,
-                            speedLabel = speed,
+                            speedLabel = null,
                             decodePercent = update.decodePercent,
                             encodePercent = update.encodePercent,
                             verifyPercent = update.verifyPercent
@@ -1908,7 +1885,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                         EncodingForegroundService.updateProgress(
                             appContext,
                             latestItem.displayName,
-                            if (speed != null) "${update.stageLabel} · $speed" else update.stageLabel,
+                            update.stageLabel,
                             overallPct,
                             svcPhase
                         )

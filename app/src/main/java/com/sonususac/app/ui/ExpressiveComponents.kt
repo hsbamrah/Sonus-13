@@ -446,16 +446,27 @@ fun ExpressiveTwoSegmentWavyProgress(
 
         fun drawSegment(startX: Float, endX: Float, fillFrac: Float, color: Color, animateWave: Boolean) {
             if (endX <= startX) return
-            drawLine(
-                color = trackColor,
-                start = Offset(startX, cy),
-                end = Offset(endX, cy),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
-            val fillEnd = startX + (endX - startX) * fillFrac.coerceIn(0f, 1f)
+            val clamped = fillFrac.coerceIn(0f, 1f)
+            val fillEnd = startX + (endX - startX) * clamped
+
+            // Draw inactive track ONLY beyond the active wave so no straight line bleeds behind the wave
+            val inactiveStart = if (clamped <= 0.005f) {
+                startX
+            } else {
+                (fillEnd + stroke * 1.35f).coerceAtMost(endX)
+            }
+            if (inactiveStart < endX - 0.5f) {
+                drawLine(
+                    color = trackColor,
+                    start = Offset(inactiveStart, cy),
+                    end = Offset(endX, cy),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+
             if (fillEnd <= startX + 1f) return
-            val amp = if (animateWave && fillFrac in 0.02f..0.99f) 2.5.dp.toPx() else 0f
+            val amp = if (animateWave && clamped in 0.02f..0.99f) 2.5.dp.toPx() else 0f
             if (amp <= 0.1f) {
                 drawLine(
                     color = color,
@@ -471,8 +482,9 @@ fun ExpressiveTwoSegmentWavyProgress(
                 var first = true
                 while (x <= fillEnd) {
                     val edge = ((fillEnd - x) / (8.dp.toPx())).coerceIn(0f, 1f)
+                    val startFade = ((x - startX) / (6.dp.toPx())).coerceIn(0f, 1f)
                     val theta = (x / wavelength) * (2f * PI.toFloat()) - phase
-                    val y = cy + sin(theta.toDouble()).toFloat() * amp * edge
+                    val y = cy + sin(theta.toDouble()).toFloat() * amp * edge * startFade
                     if (first) {
                         path.moveTo(x, y)
                         first = false

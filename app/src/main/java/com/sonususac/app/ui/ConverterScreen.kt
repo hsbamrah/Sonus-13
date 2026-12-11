@@ -13,12 +13,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -78,6 +80,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -132,6 +135,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sonususac.app.audio.AudioMetadataTags
 import com.sonususac.app.audio.ChannelOption
+import com.sonususac.app.audio.ConversionPhase
 import com.sonususac.app.audio.EncodingCatalog
 import com.sonususac.app.audio.EncodingSettings
 import com.sonususac.app.audio.SampleRateOption
@@ -268,10 +272,10 @@ fun ConverterScreen(
         }
     }
 
-    // Auto-dismiss essential bottom toast after 4 seconds
+    // Auto-dismiss bottom snackbar after 2.2 seconds
     LaunchedEffect(uiState.statusBannerId, uiState.statusBanner) {
         if (uiState.statusBanner != null) {
-            delay(4000L)
+            delay(2200L)
             viewModel.dismissStatusBanner()
         }
     }
@@ -583,43 +587,51 @@ fun ConverterScreen(
                         }
                     }
 
-                    // Essential 4-second bottom toast (replaces top popups)
+                    // Theme-harmonized Material 3 Expressive bottom snackbar (auto-dismisses in 2.2s)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = uiState.statusBanner != null,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 2 },
+                        enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { it / 2 },
+                        exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         uiState.statusBanner?.let { toastText ->
                             Surface(
-                                color = colors.inverseSurface,
-                                contentColor = colors.inverseOnSurface,
-                                shape = RoundedCornerShape(20.dp),
-                                shadowElevation = 6.dp
+                                color = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)),
+                                tonalElevation = 4.dp,
+                                shadowElevation = 4.dp
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                     Text(
                                         text = toastText,
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.inverseOnSurface,
+                                        color = colors.onSurface,
                                         modifier = Modifier.weight(1f, fill = false),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     IconButton(
                                         onClick = { viewModel.dismissStatusBanner() },
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = "Dismiss",
-                                            tint = colors.inverseOnSurface.copy(alpha = 0.8f),
+                                            tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -976,20 +988,14 @@ private fun EncodeMergedTabContent(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = item.stageLabel,
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    color = colors.onPrimaryContainer
-                                                )
-                                                item.speedLabel?.let { spd ->
-                                                    Text(
-                                                        text = spd,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = item.stageLabel,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = colors.onPrimaryContainer,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                             TextButton(
                                                 onClick = {
                                                     SonusHaptics.tick(view)
@@ -1005,7 +1011,7 @@ private fun EncodeMergedTabContent(
                                             isExtracting = false,
                                             decodeColor = colors.tertiary,
                                             encodeColor = colors.primary,
-                                            trackColor = colors.surfaceContainerLowest,
+                                            trackColor = colors.onPrimaryContainer.copy(alpha = 0.16f),
                                             verifyPercent = item.verifyPercent,
                                             showVerifySegment = uiState.atomInspectionEnabled,
                                             verifyColor = colors.secondary
@@ -1375,48 +1381,132 @@ private fun EncodeMergedTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     val currentOutput = item.output
-                    if (currentOutput != null && !currentOutput.isExtractedStream && !isEncoding) {
+                    if (isEncoding) {
+                        val overallPct = if (uiState.atomInspectionEnabled) {
+                            ((item.decodePercent * 45 + item.encodePercent * 45 + item.verifyPercent * 10) / 100)
+                                .coerceIn(0, 100)
+                        } else {
+                            ((item.decodePercent + item.encodePercent) / 2).coerceIn(0, 100)
+                        }
+                        val animatedFill by animateFloatAsState(
+                            targetValue = (overallPct / 100f).coerceIn(0f, 1f),
+                            animationSpec = SonusMotion.ProgressSpring,
+                            label = "bottom_encode_progress"
+                        )
+                        val bottomProgressLabel = when (item.phase) {
+                            ConversionPhase.DECODING -> "Decoding · ${item.decodePercent}%"
+                            ConversionPhase.INSPECTING -> "Verifying · ${item.verifyPercent}%"
+                            else -> "Encoding · ${item.encodePercent}%"
+                        }
+                        val activeFillColor = when (item.phase) {
+                            ConversionPhase.DECODING -> colors.tertiary.copy(alpha = 0.28f)
+                            ConversionPhase.INSPECTING -> colors.secondary.copy(alpha = 0.28f)
+                            else -> colors.primary.copy(alpha = 0.28f)
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.primaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(animatedFill)
+                                        .background(activeFillColor)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.primary
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = bottomProgressLabel,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                         FilledTonalButton(
                             onClick = {
                                 SonusHaptics.tick(view)
-                                onOpenCompareTab()
+                                viewModel.cancelActiveConversion()
                             },
                             shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.errorContainer,
+                                contentColor = colors.onErrorContainer
+                            ),
                             modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("A/B")
+                            Text("Cancel", maxLines = 1, softWrap = false)
                         }
-                    }
-                    Button(
-                        onClick = {
-                            SonusHaptics.confirm(view)
-                            onStartEncode(item.id)
-                        },
-                        enabled = !uiState.isBatchRunning,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (item.output != null) Icons.Rounded.Refresh else Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                isEncoding -> "Encoding ${settings.format.shortLabel}..."
-                                item.output != null -> "Re-encode to ${settings.format.shortLabel}"
-                                else -> "Encode to ${settings.format.shortLabel}"
+                    } else {
+                        if (currentOutput != null && !currentOutput.isExtractedStream) {
+                            FilledTonalButton(
+                                onClick = {
+                                    SonusHaptics.tick(view)
+                                    onOpenCompareTab()
+                                },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("A/B", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                SonusHaptics.confirm(view)
+                                onStartEncode(item.id)
                             },
-                            fontWeight = FontWeight.SemiBold
-                        )
+                            enabled = !uiState.isBatchRunning,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (item.output != null) Icons.Rounded.Refresh else Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (item.output != null) {
+                                    "Re-encode to ${settings.format.shortLabel}"
+                                } else {
+                                    "Encode to ${settings.format.shortLabel}"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1590,6 +1680,7 @@ private fun OutputTabContent(
                                 viewModel.togglePlayOutput(item.id)
                             },
                             shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
@@ -1599,8 +1690,13 @@ private fun OutputTabContent(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isPlayingOut) "Pause" else "Play Output")
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isPlayingOut) "Pause" else "Play Output",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         if (!out.isExtractedStream) {
                             FilledTonalButton(
@@ -1609,13 +1705,19 @@ private fun OutputTabContent(
                                     onOpenCompare()
                                 },
                                 shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
                             ) {
                                 Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Compare A/B")
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Compare A/B",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -1625,9 +1727,11 @@ private fun OutputTabContent(
 
         // Grouped Spec Cards
         item(key = "output_specs") {
+            val savedLoc = item.savedLocation
+            val specCardCount = if (savedLoc != null) 4 else 3
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Surface(
-                    shape = expressiveGroupedCardShape(0, 3),
+                    shape = expressiveGroupedCardShape(0, specCardCount),
                     color = colors.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1638,7 +1742,7 @@ private fun OutputTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Size Delta", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             Text(
                                 text = "${formatFileSize(out.inputSizeBytes)} → ${formatFileSize(out.outputSizeBytes)}",
@@ -1646,6 +1750,7 @@ private fun OutputTabContent(
                                 color = colors.onSurface
                             )
                         }
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             text = if (savingsPct >= 0) "-$savingsPct%" else "+${-savingsPct}%",
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -1657,7 +1762,7 @@ private fun OutputTabContent(
                     }
                 }
                 Surface(
-                    shape = expressiveGroupedCardShape(1, 3),
+                    shape = expressiveGroupedCardShape(1, specCardCount),
                     color = colors.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1668,7 +1773,7 @@ private fun OutputTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Container & Bitstream", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             Text(
                                 text = "${out.inspection.majorBrand} · ${out.inspection.codecString}",
@@ -1679,6 +1784,7 @@ private fun OutputTabContent(
                                 color = colors.onSurface
                             )
                         }
+                        Spacer(Modifier.width(12.dp))
                         if (out.inspection.isUsacVerified || out.inspection.isOpusVerified) {
                             Text(
                                 text = if (out.inspection.isUsacVerified) "AOT 42" else "Opus v1",
@@ -1698,7 +1804,7 @@ private fun OutputTabContent(
                     }
                 }
                 Surface(
-                    shape = expressiveGroupedCardShape(2, 3),
+                    shape = expressiveGroupedCardShape(2, specCardCount),
                     color = colors.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1709,32 +1815,56 @@ private fun OutputTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Processing Time", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            Text(
-                                text = String.format(Locale.US, "%.2fs", out.elapsedMs / 1000.0),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = colors.onSurface
+                        Text("Processing Time", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Text(
+                            text = String.format(Locale.US, "%.2fs", out.elapsedMs / 1000.0),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.onSurface
+                        )
+                    }
+                }
+                if (savedLoc != null) {
+                    Surface(
+                        shape = expressiveGroupedCardShape(3, specCardCount),
+                        color = colors.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
                             )
-                        }
-                        item.savedLocation?.let { loc ->
-                            Text(
-                                text = loc,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Saved Location", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Text(
+                                    text = savedLoc,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = colors.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Actions: Save, Share, Re-encode, MediaInfo, Atom Inspector
+        // Actions: Save, Share, Re-encode, MediaInfo, optional Atom Inspector
         item(key = "output_actions") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -1748,8 +1878,9 @@ private fun OutputTabContent(
                         },
                         enabled = !isSaving,
                         shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.3f)
                             .height(48.dp)
                     ) {
                         Icon(
@@ -1759,21 +1890,27 @@ private fun OutputTabContent(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            when {
+                            text = when {
                                 isSaving -> "Saving ${item.saveProgressPercent}%..."
                                 item.savedLocation != null -> "Saved"
                                 else -> "Save to Device"
-                            }
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     FilledTonalButton(
                         onClick = { onShare(item.id) },
                         shape = CircleShape,
-                        modifier = Modifier.height(48.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(0.7f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Share")
+                        Spacer(Modifier.width(5.dp))
+                        Text("Share", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -1787,33 +1924,51 @@ private fun OutputTabContent(
                             onReencode()
                         },
                         shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(46.dp)
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Re-encode")
+                        Text(
+                            text = "Re-encode",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     FilledTonalButton(
                         onClick = { viewModel.openOutputMediaInfo(item.id, InspectorTab.MEDIAINFO) },
                         shape = CircleShape,
-                        modifier = Modifier.height(46.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
                     ) {
                         Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("MediaInfo")
+                        Text(
+                            text = "MediaInfo",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    if (uiState.atomInspectionEnabled) {
-                        FilledTonalButton(
-                            onClick = { viewModel.openOutputMediaInfo(item.id, InspectorTab.ATOMS) },
-                            shape = CircleShape,
-                            modifier = Modifier.height(46.dp)
-                        ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Atoms")
-                        }
+                }
+
+                if (uiState.atomInspectionEnabled) {
+                    FilledTonalButton(
+                        onClick = { viewModel.openOutputMediaInfo(item.id, InspectorTab.ATOMS) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Atom Inspector", maxLines = 1, softWrap = false)
                     }
                 }
             }

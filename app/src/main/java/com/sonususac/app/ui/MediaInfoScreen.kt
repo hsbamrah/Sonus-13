@@ -90,7 +90,7 @@ fun MediaInfoScreen(
     pageState: MediaInfoPageState,
     onBack: () -> Unit,
     isEmbeddedPane: Boolean = false,
-    atomInspectionEnabled: Boolean = true
+    atomInspectionEnabled: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current

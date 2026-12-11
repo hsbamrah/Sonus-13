@@ -171,7 +171,7 @@ class ConversionRepository(private val context: Context) {
         inputSizeBytes: Long,
         preferredAudioStreamOrder: Int = 0,
         projectId: String = "",
-        atomInspectionEnabled: Boolean = true,
+        atomInspectionEnabled: Boolean = false,
         onProgress: (ConversionProgressUpdate) -> Unit
     ): ConversionOutput = withContext(Dispatchers.IO) {
         val workDir = encodedCacheDir()
@@ -288,7 +288,7 @@ class ConversionRepository(private val context: Context) {
         metadataTags: AudioMetadataTags = AudioMetadataTags(),
         coverArtBytes: ByteArray? = null,
         projectId: String = "",
-        atomInspectionEnabled: Boolean = true,
+        atomInspectionEnabled: Boolean = false,
         onProgress: (ConversionProgressUpdate) -> Unit
     ): ConversionOutput = withContext(Dispatchers.IO) {
         val workDir = encodedCacheDir()
